@@ -367,6 +367,7 @@ class MaintenanceRecordController extends Controller
 
             'visits.recordDefects.assetDefect.defectType',
             'visits.recordDefects.repairWorks.maintenanceParts.part',
+            'visits.recordDefects.attachments.uploader',
         ]);
 
         $maintenance->loadMissing([

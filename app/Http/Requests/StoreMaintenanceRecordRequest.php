@@ -84,7 +84,14 @@ class StoreMaintenanceRecordRequest extends FormRequest
             ],
             'maintenance_schedule_id' => [
                 'nullable',
+                'required_if:type,preventive',
+
+                Rule::prohibitedIf(
+                    fn() => $this->input('type') !== MaintenanceType::Preventive->value
+                ),
+
                 'integer',
+
                 Rule::exists('maintenance_schedules', 'id')
                     ->where(function ($query) {
                         $query->where(
@@ -93,9 +100,21 @@ class StoreMaintenanceRecordRequest extends FormRequest
                         )->where('is_active', true);
                     }),
             ],
+
             'defect_ids' => [
                 'nullable',
                 'array',
+
+                Rule::prohibitedIf(
+                    fn() => !in_array(
+                        $this->input('type'),
+                        [
+                            MaintenanceType::Corrective->value,
+                            MaintenanceType::Inspection->value,
+                        ],
+                        true
+                    )
+                ),
             ],
 
             'defect_ids.*' => [
@@ -109,6 +128,17 @@ class StoreMaintenanceRecordRequest extends FormRequest
                 'nullable',
                 'array',
                 'max:20',
+
+                Rule::prohibitedIf(
+                    fn() => !in_array(
+                        $this->input('type'),
+                        [
+                            MaintenanceType::Corrective->value,
+                            MaintenanceType::Inspection->value,
+                        ],
+                        true
+                    )
+                ),
             ],
 
             'new_defects.*.defect_type_id' => [
@@ -142,7 +172,20 @@ class StoreMaintenanceRecordRequest extends FormRequest
 
             $defectIds = $this->input('defect_ids', []);
 
-            if (is_array($defectIds) && count($defectIds) > 0) {
+            $type = MaintenanceType::tryFrom(
+                (string) $this->input('type')
+            );
+
+            $allowsDefects = in_array(
+                $type,
+                [
+                    MaintenanceType::Corrective,
+                    MaintenanceType::Inspection,
+                ],
+                true
+            );
+
+            if ($allowsDefects && is_array($defectIds) && count($defectIds) > 0) {
 
                 $validDefectIds = \App\Models\AssetDefect::query()
                     ->whereIn('id', $defectIds)
@@ -220,6 +263,13 @@ class StoreMaintenanceRecordRequest extends FormRequest
             $status = MaintenanceStatus::tryFrom(
                 $this->input('status')
             );
+
+            // $status = MaintenanceStatus::tryFrom(
+            //     $this->input(
+            //         'status',
+            //         MaintenanceStatus::Pending->value
+            //     )
+            // );
 
             if (!$status) {
                 return;

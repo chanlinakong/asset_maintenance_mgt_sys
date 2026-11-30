@@ -1,4 +1,3 @@
-
 <div class="mt-6 border-t border-gray-100 pt-5">
 
     {{-- Header --}}
@@ -7,25 +6,20 @@
         <div>
             <div class="flex items-center gap-2">
                 <h3 class="text-sm font-semibold text-gray-900">
-                    Visit Attachments
+                    Defect Attachments
                 </h3>
 
                 <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
-                    {{ $visit->attachments->count() }}
+                    {{ $recordDefect->attachments->count() }}
                 </span>
             </div>
 
             <p class="mt-1 text-xs text-gray-500">
-                Photos, invoices, receipts, and documents for this visit.
+                Photos and documents related to this specific defect and its repair.
             </p>
         </div>
 
-        @if(
-            $canUpdate &&
-            !$isCompleted &&
-            !$isCancelled &&
-            $visit->status === 'in_progress'
-        )
+        @if($canUpdate && !$isCompleted && !$isCancelled && $visit->status === 'in_progress')
             <span class="inline-flex items-center gap-1.5 text-xs font-medium text-green-700">
                 <span class="h-2 w-2 rounded-full bg-green-500"></span>
                 Upload available
@@ -38,20 +32,15 @@
 
     </div>
 
-
     {{-- Upload Form --}}
-    @if(
-        $canUpdate &&
-        !$isCompleted &&
-        !$isCancelled &&
-        $visit->status === 'in_progress'
-    )
+    @if($canUpdate && !$isCompleted && !$isCancelled && $visit->status === 'in_progress')
 
         <form
             method="POST"
-            action="{{ route('maintenance.visits.attachments.store', [
+            action="{{ route('maintenance.visits.defects.attachments.store', [
                 'maintenance' => $maintenance->id,
                 'visit' => $visit->id,
+                'recordDefect' => $recordDefect->id,
             ]) }}"
             enctype="multipart/form-data"
             class="mt-4 rounded-xl border border-dashed border-gray-300 bg-gray-50 p-4"
@@ -64,7 +53,7 @@
                 <div class="md:col-span-2">
 
                     <label
-                        for="attachment_file_{{ $visit->id }}"
+                        for="attachment_file_{{ $recordDefect->id }}"
                         class="mb-1.5 block text-xs font-semibold text-gray-700"
                     >
                         Choose File
@@ -73,7 +62,7 @@
                     <input
                         type="file"
                         name="file"
-                        id="attachment_file_{{ $visit->id }}"
+                        id="attachment_file_{{ $recordDefect->id }}"
                         accept=".jpg,.jpeg,.png,.webp,.pdf"
                         required
                         class="block w-full rounded-lg border border-gray-300 bg-white text-sm file:mr-3 file:border-0 file:bg-gray-100 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-gray-700 hover:file:bg-gray-200"
@@ -91,12 +80,11 @@
 
                 </div>
 
-
                 {{-- Attachment Type --}}
                 <div>
 
                     <label
-                        for="attachment_type_{{ $visit->id }}"
+                        for="attachment_type_{{ $recordDefect->id }}"
                         class="mb-1.5 block text-xs font-semibold text-gray-700"
                     >
                         Attachment Type
@@ -104,33 +92,16 @@
 
                     <select
                         name="attachment_type"
-                        id="attachment_type_{{ $visit->id }}"
+                        id="attachment_type_{{ $recordDefect->id }}"
                         required
                         class="w-full rounded-lg border-gray-300 bg-white text-sm focus:border-indigo-500 focus:ring-indigo-500"
                     >
-                        <option value="before">
-                            Before Repair
-                        </option>
-
-                        <option value="during">
-                            During Repair
-                        </option>
-
-                        <option value="after">
-                            After Repair
-                        </option>
-
-                        <option value="invoice">
-                            Invoice / Receipt
-                        </option>
-
-                        <option value="report">
-                            Maintenance Report
-                        </option>
-
-                        <option value="other" selected>
-                            Other
-                        </option>
+                        <option value="before">Before Repair</option>
+                        <option value="during">During Repair</option>
+                        <option value="after">After Repair</option>
+                        <option value="invoice">Invoice / Receipt</option>
+                        <option value="report">Maintenance Report</option>
+                        <option value="other" selected>Other</option>
                     </select>
 
                     @error('attachment_type')
@@ -144,7 +115,6 @@
             </div>
 
             <div class="mt-4 flex justify-end">
-
                 <button
                     type="submit"
                     class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700"
@@ -165,25 +135,22 @@
 
                     Upload Attachment
                 </button>
-
             </div>
 
         </form>
 
     @endif
 
-
     {{-- Attachment List --}}
     <div class="mt-4">
 
-        @forelse($visit->attachments as $attachment)
+        @forelse($recordDefect->attachments as $attachment)
 
             <div class="group flex flex-col gap-3 border-b border-gray-100 py-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
 
                 {{-- File Information --}}
                 <div class="flex min-w-0 items-center gap-3">
 
-                    {{-- Preview --}}
                     @if(
                         $attachment->file_type &&
                         str_starts_with($attachment->file_type, 'image/')
@@ -205,7 +172,6 @@
                     @else
 
                         <div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600">
-
                             <svg
                                 class="h-7 w-7"
                                 fill="none"
@@ -224,11 +190,9 @@
                                     d="M14 3v5h5M8 14h8M8 17h6"
                                 />
                             </svg>
-
                         </div>
 
                     @endif
-
 
                     {{-- Details --}}
                     <div class="min-w-0">
@@ -269,7 +233,6 @@
 
                 </div>
 
-
                 {{-- Actions --}}
                 <div class="flex shrink-0 items-center gap-3 pl-[68px] sm:pl-0">
 
@@ -282,18 +245,14 @@
                         View
                     </a>
 
-                    @if(
-                        $canUpdate &&
-                        !$isCompleted &&
-                        !$isCancelled &&
-                        $visit->status === 'in_progress'
-                    )
+                    @if($canUpdate && !$isCompleted && !$isCancelled && $visit->status === 'in_progress')
 
                         <form
                             method="POST"
-                            action="{{ route('maintenance.visits.attachments.destroy', [
+                            action="{{ route('maintenance.visits.defects.attachments.destroy', [
                                 'maintenance' => $maintenance->id,
                                 'visit' => $visit->id,
+                                'recordDefect' => $recordDefect->id,
                                 'attachment' => $attachment->id,
                             ]) }}"
                             onsubmit="return confirm('Are you sure you want to delete this attachment?')"
@@ -340,11 +299,11 @@
                 </svg>
 
                 <p class="mt-2 text-sm font-medium text-gray-600">
-                    No attachments for this visit
+                    No attachments for this defect
                 </p>
 
                 <p class="mt-1 text-xs text-gray-400">
-                    Uploaded photos and documents will appear here.
+                    Uploaded photos and documents for this defect will appear here.
                 </p>
 
             </div>

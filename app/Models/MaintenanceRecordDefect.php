@@ -47,4 +47,10 @@ class MaintenanceRecordDefect extends Model
         return $this->repairWorks()
             ->where('maintenance_visit_id', $visitId);
     }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(MaintenanceAttachment::class)
+            ->latest();
+    }
 }
