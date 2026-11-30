@@ -73,9 +73,11 @@ class DashboardController extends Controller
 
             'monthlyMaintenanceCost' => $monthlyRecords
                 ->where('status', '!=', MaintenanceStatus::Cancelled)
-                ->sum(
-                    fn(MaintenanceRecord $record) => (float) $record->cost
-                ),
+                ->sum(function (MaintenanceRecord $record) {
+                    return (float) $record->maintenanceParts->sum('total_cost')
+                        + (float) ($record->labor_cost ?? 0)
+                        + (float) ($record->other_cost ?? 0);
+                }),
 
             /* Pending maintenance */
             'pendingMaintenanceCount' =>
@@ -196,44 +198,54 @@ class DashboardController extends Controller
 
     /* Monthly Maintenance Cost */
 
+
     private function monthlyMaintenanceCost(): array
     {
         $startDate = now()->copy()->startOfMonth()->subMonths(11);
         $endDate = now()->copy()->endOfMonth();
 
+        $partsCost = DB::table('maintenance_parts')
+            ->selectRaw('
+            maintenance_record_id,
+            SUM(total_cost) as total_parts_cost
+        ')
+            ->groupBy('maintenance_record_id');
+
         $results = MaintenanceRecord::query()
-            ->where('status', '!=', MaintenanceStatus::Cancelled)
-            ->select(
-                DB::raw('YEAR(reported_at) as year'),
-                DB::raw('MONTH(reported_at) as month'),
-                DB::raw('SUM(cost) as total')
+            ->leftJoinSub(
+                $partsCost,
+                'parts',
+                'parts.maintenance_record_id',
+                '=',
+                'maintenance_records.id'
             )
-            ->whereBetween('reported_at', [$startDate, $endDate])
-            ->groupBy(
-                DB::raw('YEAR(reported_at)'),
-                DB::raw('MONTH(reported_at)')
-            )
+            ->where('maintenance_records.status', '!=', MaintenanceStatus::Cancelled->value)
+            ->whereBetween('maintenance_records.reported_at', [
+                $startDate,
+                $endDate,
+            ])
+            ->selectRaw('
+            YEAR(maintenance_records.reported_at) as year,
+            MONTH(maintenance_records.reported_at) as month,
+            SUM(COALESCE(parts.total_parts_cost, 0)) as parts_total,
+            SUM(COALESCE(maintenance_records.labor_cost, 0)) as labor_total,
+            SUM(COALESCE(maintenance_records.other_cost, 0)) as other_total
+        ')
+            ->groupByRaw('
+            YEAR(maintenance_records.reported_at),
+            MONTH(maintenance_records.reported_at)
+        ')
             ->orderBy('year')
             ->orderBy('month')
             ->get();
 
-        /*
-         * Create all 12 months first.
-         * This guarantees that months with no records
-         * still appear in the chart with value 0.
-         */
         $months = [];
 
         for ($i = 0; $i < 12; $i++) {
             $date = $startDate->copy()->addMonths($i);
-
             $months[$date->format('M Y')] = 0;
         }
 
-        /*
-         * Replace zero with the actual database total
-         * when maintenance records exist for that month.
-         */
         foreach ($results as $row) {
             $date = Carbon::create(
                 (int) $row->year,
@@ -242,7 +254,9 @@ class DashboardController extends Controller
             );
 
             $months[$date->format('M Y')] = round(
-                (float) $row->total,
+                (float) $row->parts_total
+                + (float) $row->labor_total
+                + (float) $row->other_total,
                 2
             );
         }

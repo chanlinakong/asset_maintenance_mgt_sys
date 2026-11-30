@@ -314,8 +314,8 @@
         {{-- OPERATIONAL SECTION- --}}
         <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
 
-            {{--             ATTENTION REQUIRED
-             --}}
+            {{-- ATTENTION REQUIRED
+            --}}
             <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
 
                 <div class="border-b border-gray-100 p-5">
@@ -976,7 +976,7 @@
                                         ->replace('_', ' ')
                                         ->title()
                                     : '—'
-                                                                                                                                                                                                                                                                                                                                                                                                                                                        }}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                }}
 
                                                 </td>
 
@@ -993,7 +993,9 @@
                                                 <td class="whitespace-nowrap px-5 py-4 text-right font-medium text-gray-900">
 
                                                     ${{ number_format(
-                                    (float) $maintenance->cost,
+                                    (float) $maintenance->maintenanceParts->sum('total_cost')
+                                    + (float) ($maintenance->labor_cost ?? 0)
+                                    + (float) ($maintenance->other_cost ?? 0),
                                     2
                                 ) }}
 

@@ -92,9 +92,11 @@ class ReportController extends Controller
         $totalRecords = $records->count();
         $totalCost = $records
             ->where('status', '!=', MaintenanceStatus::Cancelled)
-            ->sum(
-                fn($record) => (float) $record->cost
-            );
+            ->sum(function (MaintenanceRecord $record) {
+                return (float) $record->maintenanceParts->sum('total_cost')
+                    + (float) ($record->labor_cost ?? 0)
+                    + (float) ($record->other_cost ?? 0);
+            });
 
         $completedCount = $records->where(
             'status',
@@ -129,9 +131,12 @@ class ReportController extends Controller
                 return [
                     'vehicle' => $records->first()->vehicle,
                     'count' => $records->count(),
-                    'cost' => $costRecords->sum(
-                        fn($record) => (float) $record->cost
-                    ),
+                    'cost' => $costRecords->sum(function (MaintenanceRecord $record) {
+                        return (float) $record->maintenanceParts->sum('total_cost')
+                            + (float) ($record->labor_cost ?? 0)
+                            + (float) ($record->other_cost ?? 0);
+                    }),
+
                 ];
             })
             ->sortByDesc('cost')
@@ -165,17 +170,19 @@ class ReportController extends Controller
                 return [
                     'type' => $records->first()->type,
                     'count' => $records->count(),
-                    'cost' => $costRecords->sum(
-                        fn($record) => (float) $record->cost
-                    ),
+                    'cost' => $costRecords->sum(function (MaintenanceRecord $record) {
+                        return (float) $record->maintenanceParts->sum('total_cost')
+                            + (float) ($record->labor_cost ?? 0)
+                            + (float) ($record->other_cost ?? 0);
+                    }),
                 ];
             })
             ->sortByDesc('cost');
 
         $maintenanceRecordsList = MaintenanceRecord::query()
-        ->with('vehicle')
-        ->latest('reported_at')
-        ->get();
+            ->with('vehicle')
+            ->latest('reported_at')
+            ->get();
 
         // Paginate Maintenance Detail independently
         $maintenancePage = LengthAwarePaginator::resolveCurrentPage('maintenance_page');

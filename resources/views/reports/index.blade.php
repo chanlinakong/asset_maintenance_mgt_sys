@@ -156,18 +156,18 @@
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {{-- Export Excel --}}
                         <button type="submit" formaction="{{ route('reports.excel') }}" class="inline-flex w-full items-center justify-center gap-2 rounded-lg
-                                       bg-gray-900 px-4 py-2.5 text-sm font-medium text-white
-                                       transition hover:bg-gray-700 focus:outline-none
-                                       focus:ring-2 focus:ring-gray-500 focus:ring-offset-2">
+                                                   bg-gray-900 px-4 py-2.5 text-sm font-medium text-white
+                                                   transition hover:bg-gray-700 focus:outline-none
+                                                   focus:ring-2 focus:ring-gray-500 focus:ring-offset-2">
                             <icon name="file-spreadsheet" />
                             Export Excel
                         </button>
 
                         {{-- Export PDF --}}
                         <button type="submit" formaction="{{ route('reports.pdf') }}" class="inline-flex w-full items-center justify-center gap-2 rounded-lg
-                                       bg-red-600 px-4 py-2.5 text-sm font-medium text-white
-                                       transition hover:bg-red-700 focus:outline-none
-                                       focus:ring-2 focus:ring-red-500 focus:ring-offset-2">
+                                                   bg-red-600 px-4 py-2.5 text-sm font-medium text-white
+                                                   transition hover:bg-red-700 focus:outline-none
+                                                   focus:ring-2 focus:ring-red-500 focus:ring-offset-2">
                             <icon name="file-text" />
                             Export PDF
                         </button>
@@ -224,7 +224,7 @@
 
                         <select id="period" name="period"
                             class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm
-                                                                                   focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">
+                                                                                               focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">
                             <option value="all" @selected(request('period', 'all') === 'all')>All Dates</option>
                             <option value="today" @selected(request('period') === 'today')>Today</option>
                             <option value="yesterday" @selected(request('period') === 'yesterday')>Yesterday</option>
@@ -248,7 +248,7 @@
                                 <input id="from" name="from" type="date" value="{{ request('from', $from ?? '') }}"
                                     max="{{ request('to', $to ?? '') }}"
                                     class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm
-                                                                                           focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">
+                                                                                                       focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">
                             </div>
 
                             <div>
@@ -259,7 +259,7 @@
                                 <input id="to" name="to" type="date" value="{{ request('to', $to ?? '') }}"
                                     min="{{ request('from', $from ?? '') }}"
                                     class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm
-                                                                                           focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">
+                                                                                                       focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">
                             </div>
                         </div>
                     </div>
@@ -272,7 +272,7 @@
 
                         <select id="status" name="status"
                             class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm
-                                                                                   focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">
+                                                                                               focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">
                             <option value="">All Statuses</option>
 
                             @foreach($statuses as $item)
@@ -291,7 +291,7 @@
 
                         <select id="type" name="type"
                             class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm
-                                                                                   focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">
+                                                                                               focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">
                             <option value="">All Types</option>
 
                             @foreach($types as $item)
@@ -305,16 +305,16 @@
                     {{-- Buttons --}}
                     <div class="flex items-end justify-end gap-2">
                         <button type="submit" class="w-24 rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white
-                                                           transition-colors hover:bg-gray-700
-                                                           focus:outline-none">
+                                                                       transition-colors hover:bg-gray-700
+                                                                       focus:outline-none">
                             Search
                         </button>
 
                         <a id="schedule-clear-link" href="{{ route('reports.index') }}" class="{{ request()->hasAny(['search', 'status', 'due_status']) ? '' : 'hidden' }}
-                                                       shrink-0 rounded-lg border border-gray-300 px-4 py-2
-                                                       text-sm font-medium text-gray-700 transition-colors
-                                                       hover:border-gray-400 hover:bg-gray-100 hover:text-gray-900
-                                                       focus:outline-none">
+                                                                   shrink-0 rounded-lg border border-gray-300 px-4 py-2
+                                                                   text-sm font-medium text-gray-700 transition-colors
+                                                                   hover:border-gray-400 hover:bg-gray-100 hover:text-gray-900
+                                                                   focus:outline-none">
                             Clear
                         </a>
 
@@ -648,56 +648,61 @@
 
                             @forelse($records as $record)
 
-                                <tr class="hover:bg-gray-50">
+                                                    <tr class="hover:bg-gray-50">
 
-                                    <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-600">
-                                        {{ $record->reported_at->format('d M Y') }}
-                                    </td>
+                                                        <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-600">
+                                                            {{ $record->reported_at->format('d M Y') }}
+                                                        </td>
 
-                                    <td class="px-6 py-4">
+                                                        <td class="px-6 py-4">
 
-                                        <a href="{{ route('vehicles.show', $record->vehicle) }}"
-                                            class="font-medium text-gray-900 hover:underline">
-                                            {{ $record->vehicle->vehicle_code }}
-                                        </a>
+                                                            <a href="{{ route('vehicles.show', $record->vehicle) }}"
+                                                                class="font-medium text-gray-900 hover:underline">
+                                                                {{ $record->vehicle->vehicle_code }}
+                                                            </a>
 
-                                    </td>
+                                                        </td>
 
-                                    <td class="px-6 py-4">
+                                                        <td class="px-6 py-4">
 
-                                        <a href="{{ route('maintenance.show', $record) }}"
-                                            class="font-medium text-gray-900 hover:underline">
-                                            {{ $record->title }}
-                                        </a>
+                                                            <a href="{{ route('maintenance.show', $record) }}"
+                                                                class="font-medium text-gray-900 hover:underline">
+                                                                {{ $record->title }}
+                                                            </a>
 
-                                    </td>
+                                                        </td>
 
-                                    <td class="px-6 py-4">
+                                                        <td class="px-6 py-4">
 
-                                        @php
-                                            $status = $record->status->value;
+                                                            @php
+                                                                $status = $record->status->value;
 
-                                            $statusClasses = match ($status) {
-                                                'pending' => 'bg-amber-100 text-amber-800 ring-1 ring-inset ring-amber-200',
-                                                'in_progress' => 'bg-blue-100 text-blue-800 ring-1 ring-inset ring-blue-200',
-                                                'completed' => 'bg-green-100 text-green-800 ring-1 ring-inset ring-green-200',
-                                                'cancelled' => 'bg-red-100 text-red-800 ring-1 ring-inset ring-red-200',
-                                                default => 'bg-gray-100 text-gray-700 ring-1 ring-inset ring-gray-200',
-                                            };
-                                        @endphp
+                                                                $statusClasses = match ($status) {
+                                                                    'pending' => 'bg-amber-100 text-amber-800 ring-1 ring-inset ring-amber-200',
+                                                                    'in_progress' => 'bg-blue-100 text-blue-800 ring-1 ring-inset ring-blue-200',
+                                                                    'completed' => 'bg-green-100 text-green-800 ring-1 ring-inset ring-green-200',
+                                                                    'cancelled' => 'bg-red-100 text-red-800 ring-1 ring-inset ring-red-200',
+                                                                    default => 'bg-gray-100 text-gray-700 ring-1 ring-inset ring-gray-200',
+                                                                };
+                                                            @endphp
 
-                                        <span
-                                            class="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold {{ $statusClasses }}">
-                                            {{ str($status)->replace('_', ' ')->title() }}
-                                        </span>
+                                                            <span
+                                                                class="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold {{ $statusClasses }}">
+                                                                {{ str($status)->replace('_', ' ')->title() }}
+                                                            </span>
 
-                                    </td>
+                                                        </td>
 
-                                    <td class="px-6 py-4 text-right font-medium text-gray-900">
-                                        ${{ number_format((float) $record->cost, 2) }}
-                                    </td>
+                                                        <td class="px-6 py-4 text-right font-medium text-gray-900">
+                                                            ${{ number_format(
+                                    (float) $record->maintenanceParts->sum('total_cost')
+                                    + (float) ($record->labor_cost ?? 0)
+                                    + (float) ($record->other_cost ?? 0),
+                                    2
+                                ) }}
+                                                        </td>
 
-                                </tr>
+                                                    </tr>
 
                             @empty
 
