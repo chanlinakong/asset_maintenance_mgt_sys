@@ -33,11 +33,14 @@ class NotificationController extends Controller
 
         $item->markAsRead();
 
-        return redirect()
-            ->route(
+        if (!empty($item->data['schedule_id'])) {
+            return redirect()->route(
                 'maintenance-schedules.show',
                 $item->data['schedule_id']
             );
+        }
+
+        return redirect()->route('notifications.index');
     }
 
     public function readAll(
@@ -45,8 +48,10 @@ class NotificationController extends Controller
     ): RedirectResponse {
 
         $request->user()
-            ->unreadNotifications
-            ->markAsRead();
+            ->unreadNotifications()
+            ->update([
+                'read_at' => now(),
+            ]);
 
         return back()
             ->with(

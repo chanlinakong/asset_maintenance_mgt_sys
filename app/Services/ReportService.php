@@ -26,9 +26,11 @@ class ReportService
                 ->with([
                     'vehicle',
                     'recordDefects.assetDefect.defectType',
+                    'maintenanceParts.part',
                     'visits.technician',
-                    'visits.repairWorks.maintenanceParts',
                     'visits.attachments',
+                    'visits.repairWorks.maintenanceRecordDefect.assetDefect.defectType',
+                    'visits.repairWorks.maintenanceParts.part',
                     'attachments',
                 ])
                 ->findOrFail($filters['maintenance_record_id']);
@@ -43,13 +45,21 @@ class ReportService
 
             return [
                 ...$report,
+
                 'period_label' => $record->reported_at?->format('d M Y')
                     ?? 'Not specified',
-                'vehicle_status_label' => $this->vehicleStatusLabel(''),
+
                 'generated_at' => now()->format('d M Y H:i A'),
                 'generated_by' => auth()->user()?->name ?? 'System',
+
                 'maintenance_record' => $record,
+                'vehicle' => $record->vehicle,
                 'report_number' => $this->reportNumber($record),
+
+                // Fixed report configuration
+                'organization' => config('reports.organization'),
+                'customer' => config('reports.customer'),
+                'signatures' => config('reports.signatures'),
             ];
         }
 
@@ -640,239 +650,272 @@ class ReportService
         );
     }
 
+
     private function maintenanceWorkPhotoReport(
         MaintenanceRecord $record
     ): array {
-        $records = collect([
-            $record->load([
-                'vehicle',
-                'visits.technician',
-                'visits.repairWorks',
-                'visits.attachments',
-                'attachments',
-            ]),
-        ]);
+        $workRows = [];
+        $photoRows = [];
 
-        $rows = [];
-        $photos = [];
+        /* 1. Collect maintenance visit data and photo evidence */
 
-        foreach ($records as $record) {
-            $visits = $record->visits->sortBy('visit_number');
+        foreach ($record->visits as $visit) {
 
-            foreach ($visits as $visit) {
-                foreach ($visit->repairWorks as $work) {
-                    $rows[] = [
-                        $this->reportNumber($record),
-                        $record->vehicle?->vehicle_code,
-                        $record->vehicle?->name,
-                        $record->title,
-                        $visit->visit_number,
-                        $visit->technician?->name,
-                        $visit->started_at?->format('d-m-Y'),
-                        $work->work_description,
-                        $work->remarks,
-                        $visit->status,
-                    ];
+            $stagePhotos = [
+                'before' => [],
+                'during' => [],
+                'after' => [],
+            ];
+
+            // Collect photos belonging to this visit.
+            foreach ($visit->attachments as $attachment) {
+
+                $stage = strtolower(
+                    (string) $attachment->attachment_type
+                );
+
+                if (!array_key_exists($stage, $stagePhotos)) {
+                    continue;
                 }
 
-                foreach ($visit->attachments as $attachment) {
-                    if (
-                        !in_array(
-                            $attachment->attachment_type,
-                            ['before', 'during', 'after'],
-                            true
-                        )
-                    ) {
-                        continue;
-                    }
+                // Only include image attachments.
+                $mime = strtolower(
+                    (string) $attachment->file_type
+                );
 
-                    $photos[] = [
-                        'report_number' => $this->reportNumber($record),
-                        'vehicle_code' => $record->vehicle?->vehicle_code,
-                        'vehicle_name' => $record->vehicle?->name,
-                        'visit_number' => $visit->visit_number,
-                        'technician' => $visit->technician?->name,
-                        'stage' => ucfirst($attachment->attachment_type),
-                        'file_name' => $attachment->file_name,
-                        'url' => Storage::disk('public')->url(
-                            $attachment->file_path
-                        ),
-                        'path' => Storage::disk('public')->exists(
-                            $attachment->file_path
-                        )
-                            ? Storage::disk('public')->path($attachment->file_path)
-                            : null,
-                    ];
+                if (!str_starts_with($mime, 'image/')) {
+                    continue;
                 }
-            }
 
-            // Include attachments stored directly against the maintenance record.
-            foreach ($record->attachments as $attachment) {
+                // Skip missing files.
                 if (
-                    !in_array(
-                        $attachment->attachment_type,
-                        ['before', 'during', 'after'],
-                        true
+                    !Storage::disk('public')->exists(
+                        $attachment->file_path
                     )
                 ) {
                     continue;
                 }
 
-                $photos[] = [
-                    'report_number' => $this->reportNumber($record),
-                    'vehicle_code' => $record->vehicle?->vehicle_code,
-                    'vehicle_name' => $record->vehicle?->name,
-                    'visit_number' => null,
-                    'technician' => null,
-                    'stage' => ucfirst($attachment->attachment_type),
+                $stagePhotos[$stage][] = [
                     'file_name' => $attachment->file_name,
+
                     'url' => Storage::disk('public')->url(
                         $attachment->file_path
                     ),
-                    'path' => Storage::disk('public')->exists(
+
+                    'path' => Storage::disk('public')->path(
                         $attachment->file_path
-                    )
-                        ? Storage::disk('public')->path($attachment->file_path)
-                        : null,
+                    ),
                 ];
             }
+
+            /* 2. Collect repair work activities */
+
+            foreach ($visit->repairWorks as $work) {
+
+                $defect = $work->maintenanceRecordDefect?->assetDefect;
+
+                $workRows[] = [
+                    'visit_number' => $visit->visit_number,
+
+                    'date' => $visit->started_at?->format('d-m-Y'),
+
+                    'technician' => $visit->technician?->name ?? 'N/A',
+
+                    'defect' => $defect?->title ?? 'N/A',
+
+                    'work_description' => $work->work_description,
+
+                    // Repair work has one remarks field.
+                    'remarks' => $work->remarks,
+                ];
+            }
+
+            /* 3. Store one photo evidence group per visit */
+
+            $photoRows[] = [
+                'visit_number' => $visit->visit_number,
+
+                'technician' => $visit->technician?->name ?? 'N/A',
+
+                'date' => $visit->started_at?->format('d-m-Y'),
+
+                'before' => $stagePhotos['before'],
+
+                'during' => $stagePhotos['during'],
+
+                'after' => $stagePhotos['after'],
+            ];
         }
+
+        /* 4. Collect general maintenance record attachments */
+
+        $generalPhotos = [
+            'before' => [],
+            'during' => [],
+            'after' => [],
+        ];
+
+        foreach ($record->attachments as $attachment) {
+
+            $stage = strtolower(
+                (string) $attachment->attachment_type
+            );
+
+            if (!array_key_exists($stage, $generalPhotos)) {
+                continue;
+            }
+
+            // Only include images.
+            $mime = strtolower(
+                (string) $attachment->file_type
+            );
+
+            if (!str_starts_with($mime, 'image/')) {
+                continue;
+            }
+
+            // Skip missing files.
+            if (
+                !Storage::disk('public')->exists(
+                    $attachment->file_path
+                )
+            ) {
+                continue;
+            }
+
+            $generalPhotos[$stage][] = [
+                'file_name' => $attachment->file_name,
+
+                'url' => Storage::disk('public')->url(
+                    $attachment->file_path
+                ),
+
+                'path' => Storage::disk('public')->path(
+                    $attachment->file_path
+                ),
+            ];
+        }
+
+        /* 5. Return report data */
 
         return [
             'report_type' => 'maintenance_work_photos',
+
             'title' => 'របាយការណ៍ការងារថែទាំ និងរូបថតជាភស្តុតាង',
+
             'subtitle' => 'Maintenance Work and Photo Evidence',
-            'headers' => [
-                'Report No.',
-                'Vehicle Code',
-                'Vehicle Name',
-                'Maintenance Title',
-                'Visit No.',
-                'Technician',
-                'Visit Date',
-                'Work Description',
-                'Remarks',
-                'Visit Status',
-            ],
-            'rows' => $rows,
-            'photos' => $photos,
+
+            'work_rows' => $workRows,
+
+            'photo_rows' => $photoRows,
+
+            'general_photos' => $generalPhotos,
+
+            'vehicle' => $record->vehicle,
+
+            'maintenance_record' => $record,
         ];
     }
+
 
     private function sparePartsRepairReport(
         MaintenanceRecord $record
     ): array {
-        $records = collect([
-            $record->load([
-                'vehicle',
-                'recordDefects.assetDefect.defectType',
-                'visits.technician',
-                'visits.repairWorks',
-                'visits.repairWorks.maintenanceParts',
-            ]),
-        ]);
-
         $rows = [];
 
-        foreach ($records as $record) {
-            foreach ($record->visits as $visit) {
-                foreach ($visit->repairWorks as $work) {
-                    $recordDefect = $work->maintenanceRecordDefect;
-                    $defect = $recordDefect?->assetDefect;
+        // Parts attached directly to the maintenance record.
+        foreach ($record->maintenanceParts as $part) {
+            $rows[] = [
+                'visit_number' => null,
+                'date' => $record->reported_at?->format('d-m-Y'),
+                'technician' => null,
+                'defect_type' => null,
+                'defect' => null,
+                'work_description' => 'General maintenance parts',
 
-                    $parts = $work->maintenanceParts;
+                'part_code' => $part->part_code
+                    ?: $part->part?->part_code,
 
-                    // Keep one row per repair work when no part was used.
-                    if ($parts->isEmpty()) {
-                        $rows[] = [
-                            $this->reportNumber($record),
-                            $record->reported_at?->format('d-m-Y'),
-                            $record->vehicle?->vehicle_code,
-                            $record->vehicle?->name,
-                            $record->title,
-                            $defect?->defectType?->name,
-                            $defect?->title,
-                            $work->work_description,
-                            $visit->technician?->name,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            $work->remarks,
-                        ];
+                'part_name' => $part->part_name
+                    ?: $part->part?->name,
 
-                        continue;
-                    }
+                'quantity' => (float) $part->quantity,
 
-                    foreach ($parts as $part) {
-                        $rows[] = [
-                            $this->reportNumber($record),
-                            $record->reported_at?->format('d-m-Y'),
-                            $record->vehicle?->vehicle_code,
-                            $record->vehicle?->name,
-                            $record->title,
-                            $defect?->defectType?->name,
-                            $defect?->title,
-                            $work->work_description,
-                            $visit->technician?->name,
-                            $part->part_code,
-                            $part->part_name,
-                            (float) $part->quantity,
-                            $part->unit,
-                            (float) $part->total_cost,
-                            $work->remarks,
-                        ];
-                    }
+                'unit' => $part->unit
+                    ?: $part->part?->unit,
+
+                'unit_cost' => (float) $part->unit_cost,
+                'total_cost' => (float) $part->total_cost,
+                'remarks' => null,
+            ];
+        }
+
+        // Parts used for individual repair activities.
+        foreach ($record->visits as $visit) {
+            foreach ($visit->repairWorks as $work) {
+                $defect = $work->maintenanceRecordDefect?->assetDefect;
+
+                if ($work->maintenanceParts->isEmpty()) {
+                    $rows[] = [
+                        'visit_number' => $visit->visit_number,
+                        'date' => $visit->started_at?->format('d-m-Y'),
+                        'technician' => $visit->technician?->name,
+                        'defect_type' => $defect?->defectType?->name,
+                        'defect' => $defect?->title,
+                        'work_description' => $work->work_description,
+                        'part_code' => null,
+                        'part_name' => null,
+                        'quantity' => null,
+                        'unit' => null,
+                        'unit_cost' => null,
+                        'total_cost' => 0,
+                        'remarks' => $work->remarks,
+                    ];
+
+                    continue;
+                }
+
+                foreach ($work->maintenanceParts as $part) {
+                    $rows[] = [
+                        'visit_number' => $visit->visit_number,
+                        'date' => $visit->started_at?->format('d-m-Y'),
+                        'technician' => $visit->technician?->name,
+                        'defect_type' => $defect?->defectType?->name,
+                        'defect' => $defect?->title,
+                        'work_description' => $work->work_description,
+
+                        'part_code' => $part->part_code
+                            ?: $part->part?->part_code,
+
+                        'part_name' => $part->part_name
+                            ?: $part->part?->name,
+
+                        'quantity' => (float) $part->quantity,
+
+                        'unit' => $part->unit
+                            ?: $part->part?->unit,
+
+                        'unit_cost' => (float) $part->unit_cost,
+                        'total_cost' => (float) $part->total_cost,
+                        'remarks' => $work->remarks,
+                    ];
                 }
             }
         }
 
-        $totalPartsCost = collect($rows)->sum(
-            fn(array $row) => (float) ($row[13] ?? 0)
-        );
-
-        $rows[] = [
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            'TOTAL',
-            $totalPartsCost,
-            '',
-        ];
+        $totalPartsCost = collect($rows)->sum('total_cost');
 
         return [
             'report_type' => 'spare_parts_repair',
             'title' => 'របាយការណ៍គ្រឿងបន្លាស់ និងការងារជួសជុល',
             'subtitle' => 'Spare Parts and Repair Work Report',
-            'headers' => [
-                'Report No.',
-                'Reported Date',
-                'Vehicle Code',
-                'Vehicle Name',
-                'Maintenance Title',
-                'Defect Type',
-                'Defect Description',
-                'Repair Work',
-                'Technician',
-                'Part Code',
-                'Part Name',
-                'Quantity',
-                'Unit',
-                'Parts Amount',
-                'Remarks',
-            ],
+
             'rows' => $rows,
             'total_parts_cost' => $totalPartsCost,
+
+            'vehicle' => $record->vehicle,
+            'maintenance_record' => $record,
         ];
     }
 }

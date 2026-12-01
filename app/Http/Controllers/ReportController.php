@@ -239,19 +239,43 @@ class ReportController extends Controller
             $request->validated()
         );
 
+        // Report metadata
         $report['generated_at'] = now()->format('d M Y h:i A');
         $report['generated_by'] = $request->user()->name;
 
+        // Dynamic filename
         $filename = str($report['title'])
             ->slug()
             ->append('-' . now()->format('Y-m-d-His') . '.pdf')
             ->toString();
 
-        $pdf = Pdf::loadView('reports.pdf', [
+        // Select PDF template
+        $view = match ($report['report_type'] ?? '') {
+            'maintenance_work_photos' =>
+                'reports.pdf.maintenance-work-photos',
+
+            'spare_parts_repair' =>
+                'reports.pdf.spare-parts-repair',
+
+            default => 'reports.pdf',
+        };
+
+        // Select paper orientation
+        $orientation = in_array(
+            $report['report_type'] ?? '',
+            ['maintenance_work_photos', 'spare_parts_repair'],
+            true
+        ) ? 'portrait' : 'landscape';
+
+        // Generate PDF
+        return Pdf::loadView($view, [
             'report' => $report,
         ])
-            ->setPaper('a4', 'landscape');
-
-        return $pdf->download($filename);
+            ->setPaper('a4', $orientation)
+            ->setOptions([
+                'isHtml5ParserEnabled' => true,
+                'isRemoteEnabled' => false,
+            ])
+            ->download($filename);
     }
 }
