@@ -5,30 +5,43 @@ namespace App\Http\Controllers;
 use App\Models\Part;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 
 class PartController extends Controller
 {
-    public function index()
+    public function index(Request $request): View
     {
+        $search = $request->input('search', '');
+        $status = $request->input('status', '');
+
         $parts = Part::query()
-            ->when(request('search'), function ($query, $search) {
+            ->when($search, function ($query, $search) {
                 $query->where(function ($q) use ($search) {
                     $q->where('name', 'like', "%{$search}%")
                         ->orWhere('part_code', 'like', "%{$search}%")
                         ->orWhere('category', 'like', "%{$search}%");
                 });
             })
-            ->when(request('status') === 'active', function ($query) {
+            ->when($status === 'active', function ($query) {
                 $query->where('is_active', true);
             })
-            ->when(request('status') === 'inactive', function ($query) {
+            ->when($status === 'inactive', function ($query) {
                 $query->where('is_active', false);
             })
             ->latest()
             ->paginate(10)
             ->withQueryString();
 
-        return view('parts.index', compact('parts'));
+        // AJAX: Return only the table.
+        if ($request->ajax()) {
+            return view('parts.partials.table', compact('parts'));
+        }
+
+        return view('parts.index', compact(
+            'parts',
+            'search',
+            'status'
+        ));
     }
 
     public function create()

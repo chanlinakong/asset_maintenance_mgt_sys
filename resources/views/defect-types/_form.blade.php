@@ -22,7 +22,7 @@
             required
             maxlength="150"
             class="w-full rounded-lg border border-gray-300 px-4 py-2.5
-                   focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">
+                   focus:border-gray-500 focus:outline-none">
 
         @error('name')
             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
@@ -41,7 +41,7 @@
             rows="4"
             placeholder="Describe this defect category..."
             class="w-full rounded-lg border border-gray-300 px-4 py-3
-                   focus:border-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-200">{{ old('description', $defectType->description) }}</textarea>
+                   focus:border-gray-500 focus:outline-none">{{ old('description', $defectType->description) }}</textarea>
 
         @error('description')
             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
@@ -49,7 +49,7 @@
     </div>
 
     {{-- Actions --}}
-    <div class="flex flex-col-reverse gap-3 border-t border-gray-100 pt-5 sm:flex-row sm:justify-end">
+    <div class="flex flex-col-reverse gap-3 pt-5 sm:flex-row sm:justify-end">
 
         <a href="{{ route('defect-types.index') }}"
             class="rounded-lg border border-gray-300 px-5 py-2.5 text-center

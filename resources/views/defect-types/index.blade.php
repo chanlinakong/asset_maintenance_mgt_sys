@@ -1,4 +1,3 @@
-
 @extends('layouts.app')
 
 @section('title', 'Defect Types')
@@ -6,7 +5,7 @@
 @section('content')
     <div class="space-y-6">
 
-        {{-- Page heading --}}
+        {{-- Page Heading --}}
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <h1 class="text-2xl font-bold text-gray-900">
@@ -19,22 +18,20 @@
             </div>
 
             <a href="{{ route('defect-types.create') }}"
-                class="inline-flex items-center justify-center rounded-lg
-                       bg-gray-900 px-4 py-2.5 text-sm font-medium text-white
-                       transition hover:bg-gray-800">
+                class="inline-flex items-center justify-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-gray-800">
                 <span class="mr-2 text-lg">+</span>
                 Add Defect Type
             </a>
         </div>
 
-        {{-- Flash message --}}
+        {{-- Flash Message --}}
         @if(session('success'))
             <div class="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
                 {{ session('success') }}
             </div>
         @endif
 
-        {{-- Validation errors --}}
+        {{-- Validation Errors --}}
         @if($errors->any())
             <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                 <ul class="list-inside list-disc">
@@ -45,7 +42,7 @@
             </div>
         @endif
 
-        {{-- Search and filter --}}
+        {{-- Search and Table --}}
         <div class="overflow-hidden rounded-xl bg-white shadow-sm">
 
             <div class="border-b border-gray-100 p-4 sm:p-6">
@@ -60,9 +57,7 @@
                             name="search"
                             value="{{ $search }}"
                             placeholder="Search defect type..."
-                            class="w-full rounded-lg border border-gray-300 px-4 py-2
-                                   focus:border-gray-500 focus:outline-none
-                                   focus:ring-2 focus:ring-gray-200 sm:max-w-md">
+                            class="w-full rounded-lg border border-gray-300 px-4 py-2 focus:border-gray-500 focus:outline-none sm:max-w-md">
 
                         <select name="status"
                             class="rounded-lg border border-gray-300 px-4 py-2">
@@ -76,23 +71,20 @@
                         </select>
 
                         <button type="submit"
-                            class="rounded-lg bg-gray-900 px-5 py-2 text-sm
-                                   font-medium text-white hover:bg-gray-800">
+                            class="rounded-lg bg-gray-900 px-5 py-2 text-sm font-medium text-white hover:bg-gray-800">
                             Search
                         </button>
 
                         <a id="defect-type-clear-link"
                             href="{{ route('defect-types.index') }}"
-                            class="{{ $search || $status ? '' : 'hidden' }}
-                                   rounded-lg border border-gray-300 px-5 py-2
-                                   text-center text-sm hover:bg-gray-50">
+                            class="{{ $search || $status ? '' : 'hidden' }} rounded-lg border border-gray-300 px-5 py-2 text-center text-sm hover:bg-gray-50">
                             Clear
                         </a>
                     </div>
                 </form>
             </div>
 
-            {{-- Results --}}
+            {{-- AJAX Results --}}
             <div id="defect-types-results">
                 @include('defect-types.partials.table')
             </div>
@@ -144,6 +136,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (updateHistory) {
                 history.pushState({}, '', targetUrl);
             }
+
         } catch (error) {
             window.location.href = targetUrl.href;
         } finally {
@@ -152,15 +145,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // Search
     form.addEventListener('submit', event => {
         event.preventDefault();
 
         const url = new URL(form.action, window.location.origin);
-        url.search = new URLSearchParams(new FormData(form)).toString();
+        url.search = new URLSearchParams(
+            new FormData(form)
+        ).toString();
 
         loadDefectTypes(url);
     });
 
+    // Clear filters
     clearLink?.addEventListener('click', event => {
         event.preventDefault();
 
@@ -170,6 +167,7 @@ document.addEventListener('DOMContentLoaded', () => {
         loadDefectTypes(clearLink.href);
     });
 
+    // AJAX Pagination
     results.addEventListener('click', event => {
         const link = event.target.closest('nav[role="navigation"] a');
 
@@ -191,6 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
         loadDefectTypes(url);
     });
 
+    // Browser Back / Forward
     window.addEventListener('popstate', () => {
         loadDefectTypes(window.location.href, false);
     });

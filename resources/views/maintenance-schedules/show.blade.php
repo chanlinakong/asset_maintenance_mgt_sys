@@ -16,13 +16,13 @@
 
             <div>
 
-                <div class="flex items-center gap-2">
+                <!-- <div class="flex items-center gap-2">
 
-                    <a href="{{ route('maintenance-schedules.index') }}" class="text-sm text-gray-500 hover:text-gray-900">
-                        ← Schedules
-                    </a>
+                        <a href="{{ route('maintenance-schedules.index') }}" class="text-sm text-gray-500 hover:text-gray-900">
+                            ← Schedules
+                        </a>
 
-                </div>
+                    </div> -->
 
                 <h1 class="mt-3 text-2xl font-bold text-gray-900">
                     {{ $maintenanceSchedule->title }}
@@ -40,13 +40,10 @@
 
                 @can('update', $maintenanceSchedule)
 
-                            <a href="{{ route(
-                        'maintenance-schedules.edit',
-                        $maintenanceSchedule
-                    ) }}"
-                                class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-                                Edit
-                            </a>
+                    <a href="{{ route('maintenance-schedules.edit', $maintenanceSchedule) }}"
+                        class="rounded-lg border border-blue-500 px-4 py-2 text-blue-800 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 focus:outline-none">
+                        Edit
+                    </a>
 
                 @endcan
 
@@ -220,7 +217,7 @@
                     {{ $maintenanceSchedule->last_service_kilometers !== null
         ? number_format($maintenanceSchedule->last_service_kilometers) . ' km'
         : '—'
-                                                                        }}
+                                                                            }}
                 </p>
 
             </div>
@@ -236,7 +233,7 @@
                     {{ $maintenanceSchedule->next_due_kilometers !== null
         ? number_format($maintenanceSchedule->next_due_kilometers) . ' km'
         : '—'
-                                                                        }}
+                                                                            }}
                 </p>
 
             </div>
@@ -487,7 +484,7 @@
                         @method('PATCH')
 
                         <button type="submit" class="w-full rounded-lg px-4 py-2 text-sm font-medium text-white
-                                                                                {{ $maintenanceSchedule->is_active
+                                                                                        {{ $maintenanceSchedule->is_active
                 ? 'bg-amber-600 hover:bg-amber-700'
                 : 'bg-emerald-600 hover:bg-emerald-700' }}">
                             {{ $maintenanceSchedule->is_active ? 'Deactivate' : 'Reactivate' }}

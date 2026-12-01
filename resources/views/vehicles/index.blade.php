@@ -88,7 +88,6 @@
 
 @endsection
 
-
 <script>
     document.addEventListener('DOMContentLoaded', () => {
         const form = document.getElementById('vehicle-filter-form');
@@ -215,6 +214,5 @@
     // Support browser Back and Forward buttons.
     window.addEventListener('popstate', () => {
         loadVehicles(window.location.href, false);
-    });
     });
 </script>

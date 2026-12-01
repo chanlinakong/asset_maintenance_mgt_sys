@@ -34,13 +34,13 @@
 
                 @if(auth()->user()->role->value === 'admin')
                     <a href="{{ route('vehicles.edit', $vehicle) }}"
-                        class="rounded-lg border border-gray-300 px-4 py-2 text-gray-700 transition-colors hover:border-gray-400 hover:bg-gray-200 hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-300">
+                        class="rounded-lg border border-blue-500 px-4 py-2 text-blue-800 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 focus:outline-none">
                         Edit
                     </a>
                 @endif
 
                 <a href="{{ route('vehicles.index') }}"
-                    class="rounded-lg bg-gray-900 px-4 py-2 text-white transition-colors hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2">
+                    class="rounded-lg bg-gray-900 px-4 py-2 text-white transition-colors hover:bg-gray-700 focus:outline-none">
                     Back
                 </a>
 
@@ -185,17 +185,18 @@
 
         {{-- Vehicle Attachments --}}
         <div x-data="vehicleAttachmentPreviews(
-                    @js($vehicle->attachments->map(fn($attachment) => [
-                        'id' => $attachment->id,
-                        'name' => $attachment->original_name,
-                        'size' => $attachment->file_size,
-                        'extension' => strtolower(
-                            pathinfo($attachment->original_name, PATHINFO_EXTENSION)
-                        ),
-                        'url' => Storage::disk('public')->url($attachment->file_path),
-                        'preview' => null,
-                    ])->values())
-                )" x-init="initialize()" class="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                                            @js($vehicle->attachments->map(fn($attachment) => [
+                                                'id' => $attachment->id,
+                                                'name' => $attachment->original_name,
+                                                'size' => $attachment->file_size,
+                                                'extension' => strtolower(
+                                                    pathinfo($attachment->original_name, PATHINFO_EXTENSION)
+                                                ),
+                                                'url' => Storage::disk('public')->url($attachment->file_path),
+                                                'preview' => null,
+                                            ])->values())
+                                        )" x-init="initialize()"
+            class="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             {{-- Header --}}
             <div class="mb-4 flex items-center justify-between gap-3">
                 <div>
@@ -289,8 +290,8 @@
                 class="mt-3 flex items-center justify-center gap-3 border-t border-gray-100 pt-3">
                 {{-- Show More --}}
                 <button type="button" x-show="hasMore" @click="loadMore()" class="inline-flex items-center gap-2 rounded-lg px-4 py-2
-                   text-sm font-medium text-blue-600
-                   transition hover:bg-blue-50">
+                                           text-sm font-medium text-blue-600
+                                           transition hover:bg-blue-50">
                     Show more
 
                     <span class="text-xs text-gray-400" x-text="'(' + (files.length - visibleCount) + ' remaining)'"></span>
@@ -302,8 +303,8 @@
 
                 {{-- Show Less --}}
                 <button type="button" x-show="visibleCount > 5" @click="visibleCount = 5" class="inline-flex items-center gap-2 rounded-lg px-4 py-2
-                   text-sm font-medium text-gray-600
-                   transition hover:bg-gray-100">
+                                           text-sm font-medium text-gray-600
+                                           transition hover:bg-gray-100">
                     Show less
 
                     <svg class="h-4 w-4 rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -360,68 +361,76 @@
 
                             @foreach($vehicle->maintenanceRecords as $maintenance)
 
-                                        <tr class="hover:bg-gray-50">
+                                            <tr class="hover:bg-gray-50">
 
-                                            <td class="whitespace-nowrap px-6 py-4 text-gray-600">
-                                                {{ $maintenance->reported_at->format('d M Y H:i') }}
-                                            </td>
+                                                <td class="whitespace-nowrap px-6 py-4 text-gray-600">
+                                                    {{ $maintenance->reported_at->format('d M Y H:i') }}
+                                                </td>
 
-                                            <td class="px-6 py-4">
-                                                <a href="{{ route('maintenance.show', $maintenance) }}"
-                                                    class="font-medium text-blue-600 hover:underline">
-                                                    {{ $maintenance->title }}
-                                                </a>
-                                            </td>
+                                                <td class="px-6 py-4">
+                                                    <span class="font-medium text-blue-600">
+                                                        {{ $maintenance->title }}
+                                                    </span>
+                                                </td>
 
-                                            <td class="px-6 py-4">
-                                                <span
-                                                    class="inline-flex rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-700">
-                                                    {{ str($maintenance->type->value)
-                                ->replace('_', ' ')
-                                ->title() }}
-                                                </span>
-                                            </td>
+                                                <td class="px-6 py-4">
+                                                    <span
+                                                        class="inline-flex rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-700">
+                                                        {{ str($maintenance->type->value)
+                                    ->replace('_', ' ')
+                                    ->title() }}
+                                                    </span>
+                                                </td>
 
-                                            <td class="px-6 py-4">
+                                                <td class="px-6 py-4">
 
-                                                @php
-                                                    $maintenanceStatus = $maintenance->status;
-                                                @endphp
+                                                    @php
+                                                        $maintenanceStatus = $maintenance->status;
+                                                    @endphp
 
-                                                <span @class([
-                                                    'inline-flex rounded-full px-3 py-1 text-xs font-semibold',
+                                                    <span @class([
+                                                        'inline-flex rounded-full px-3 py-1 text-xs font-semibold',
 
-                                                    'bg-yellow-100 text-yellow-700' =>
-                                                        $maintenanceStatus->value === 'pending',
+                                                        'bg-yellow-100 text-yellow-700' =>
+                                                            $maintenanceStatus->value === 'pending',
 
-                                                    'bg-blue-100 text-blue-700' =>
-                                                        $maintenanceStatus->value === 'in_progress',
+                                                        'bg-blue-100 text-blue-700' =>
+                                                            $maintenanceStatus->value === 'in_progress',
 
-                                                    'bg-green-100 text-green-700' =>
-                                                        $maintenanceStatus->value === 'completed',
+                                                        'bg-green-100 text-green-700' =>
+                                                            $maintenanceStatus->value === 'completed',
 
-                                                    'bg-red-100 text-red-700' =>
-                                                        $maintenanceStatus->value === 'cancelled',
-                                                ])>
-                                                    {{ str($maintenanceStatus->value)
-                                ->replace('_', ' ')
-                                ->title() }}
-                                                </span>
+                                                        'bg-red-100 text-red-700' =>
+                                                            $maintenanceStatus->value === 'cancelled',
+                                                    ])>
+                                                        {{ str($maintenanceStatus->value)
+                                    ->replace('_', ' ')
+                                    ->title() }}
+                                                    </span>
 
-                                            </td>
+                                                </td>
 
-                                            <td class="whitespace-nowrap px-6 py-4 font-medium">
-                                                ${{ number_format((float) $maintenance->cost, 2) }}
-                                            </td>
+                                                <td class="whitespace-nowrap px-6 py-4 font-medium">
+                                                    ${{ number_format(
+                                    (float) $maintenance->maintenanceParts->sum('total_cost')
+                                    + (float) ($maintenance->labor_cost ?? 0)
+                                    + (float) ($maintenance->other_cost ?? 0),
+                                    2
+                                ) }}
+                                                </td>
 
-                                            <td class="px-6 py-4">
-                                                <a href="{{ route('maintenance.show', $maintenance) }}"
-                                                    class="font-medium text-blue-600 hover:underline">
-                                                    View
-                                                </a>
-                                            </td>
+                                                <td class="px-6 py-4">
+                                                    <a href="{{ route('maintenance.show', $maintenance) }}"
+                                                        class="rounded-lg border px-3 py-1.5 transition-colors
+                                                                                                                                                                                    hover:border-gray-400 hover:bg-gray-100 hover:text-gray-900
+                                                                                                                                                                                    focus:outline-none">
+                                                        View
+                                                    </a>
+                                                </td>
 
-                                        </tr>
+
+
+                                            </tr>
 
                             @endforeach
 
@@ -546,7 +555,7 @@
                     'vehicle_id' => $vehicle->id
                 ]) }}"
                             class="mt-4 inline-block rounded-lg bg-gray-900 px-4 py-2
-                                                                                                                                    text-sm font-medium text-white hover:bg-gray-800">
+                                                                                                                                                                                                            text-sm font-medium text-white hover:bg-gray-800">
                             + Report Maintenance
                         </a>
 
@@ -576,7 +585,7 @@
                 @method('DELETE')
 
                 <button type="submit"
-                    class="rounded-lg bg-red-600 px-4 py-2 text-white transition-colors hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2">
+                    class="rounded-lg bg-red-600 px-4 py-2 text-white transition-colors hover:bg-red-700 focus:outline-none">
                     Delete Vehicle
                 </button>
 

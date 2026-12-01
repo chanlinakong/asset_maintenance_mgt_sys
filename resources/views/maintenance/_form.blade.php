@@ -60,6 +60,18 @@
 
         newDefects: @js(old('new_defects', [])),
 
+        newDefectModalOpen: false,
+
+        newDefectCounter: 0,
+
+        newDefectDraft: {
+            defect_type_id: '',
+            title: '',
+            description: ''
+        },
+
+        newDefectErrors: {},
+
         defectTypes: @js(
             ($defectTypes ?? collect())->map(fn($type) => [
                 'id' => $type->id,
@@ -111,14 +123,46 @@
             }
         },
 
-        addNewDefect() {
-            const typeId = this.selectedDefectTypeId || '';
-
-            this.newDefects.push({
-                defect_type_id: typeId,
+       addNewDefect() {
+            this.newDefectDraft = {
+                defect_type_id: this.selectedDefectTypeId || '',
                 title: '',
                 description: ''
+            };
+
+            this.newDefectErrors = {};
+            this.newDefectModalOpen = true;
+        },
+
+        saveNewDefect() {
+            this.newDefectErrors = {};
+
+            const typeId = String(this.newDefectDraft.defect_type_id || '');
+            const title = this.newDefectDraft.title.trim();
+
+            if (!typeId) {
+                this.newDefectErrors.defect_type_id = 'Please select a defect type.';
+            }
+
+            if (!title) {
+                this.newDefectErrors.title = 'Please enter a defect title.';
+            }
+
+            if (Object.keys(this.newDefectErrors).length > 0) {
+                return;
+            }
+
+            this.newDefects.push({
+                client_id: ++this.newDefectCounter,
+                defect_type_id: typeId,
+                title: title,
+                description: this.newDefectDraft.description.trim()
             });
+
+            this.selectedDefectTypeId = typeId;
+
+            this.newDefectModalOpen = false;
+            this.newDefectErrors = {};
         },
 
         filteredDefects() {
@@ -300,6 +344,19 @@
         <input type="hidden" name="defect_ids[]" :value="defectId">
     </template>
 
+    {{-- Submit newly registered defects --}}
+    <template x-for="(defect, index) in newDefects" :key="'new-defect-input-' + defect.client_id">
+
+        <div>
+            <input type="hidden" :name="`new_defects[${index}][defect_type_id]`" :value="defect.defect_type_id">
+
+            <input type="hidden" :name="`new_defects[${index}][title]`" :value="defect.title">
+
+            <input type="hidden" :name="`new_defects[${index}][description]`" :value="defect.description">
+        </div>
+
+    </template>
+
     <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
 
         {{-- VEHICLE --}}
@@ -352,336 +409,361 @@
         @unless($isEdit)
             <div x-show="type === 'corrective' || type === 'inspection'" x-cloak class="col-span-full space-y-5">
                 <div class="col-span-full space-y-5">
+                    {{-- VEHICLE DEFECTS --}}
+                    <div class="space-y-5">
 
-                    {{-- Defect selection --}}
-                    <div class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                        {{-- Section heading --}}
+                        <div
+                            class="flex flex-col gap-3 border-b border-gray-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
 
-                        {{-- Header --}}
-                        <div class="border-b border-gray-100 px-5 py-4 sm:px-6">
-                            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                <div>
-                                    <h3 class="text-base font-semibold text-gray-900">
-                                        Vehicle Defects
-                                    </h3>
-                                    <p class="mt-1 text-sm text-gray-500">
-                                        Select the defects related to this maintenance.
-                                    </p>
-                                </div>
+                            <div>
+                                <h3 class="text-sm font-medium text-gray-700">
+                                    Vehicle Defects
+                                </h3>
 
-                                <span
-                                    class="inline-flex w-fit items-center rounded-full bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-700">
-                                    <span x-text="selectedDefectCount"></span>
-                                    <span class="ml-1">selected</span>
-                                </span>
+                                <p class="mt-1 text-xs text-gray-500">
+                                    Select existing defects or register a new one for this maintenance.
+                                </p>
+                            </div>
+
+                            <div
+                                class="inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">
+                                <span x-text="selectedDefectCount"></span>
+                                selected
                             </div>
                         </div>
 
-                        <div class="space-y-5 p-5 sm:p-6">
+                        {{-- No vehicle --}}
+                        <div x-show="!vehicleId" class="py-8 text-center">
 
-                            {{-- No vehicle --}}
-                            <div x-show="!vehicleId"
-                                class="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-4 py-8 text-center">
-                                <p class="text-sm font-medium text-gray-700">
-                                    Select a vehicle first
-                                </p>
-                                <p class="mt-1 text-xs text-gray-500">
-                                    Its registered defects will appear here.
-                                </p>
-                            </div>
+                            <p class="text-sm font-medium text-gray-700">
+                                Select a vehicle first
+                            </p>
 
-                            {{-- Loading --}}
-                            <div x-show="vehicleId && loadingDefects"
-                                class="flex items-center justify-center gap-3 py-8 text-sm text-gray-500">
-                                <svg class="h-5 w-5 animate-spin text-blue-600" xmlns="http://www.w3.org/2000/svg"
-                                    fill="none" viewBox="0 0 24 24">
-                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
-                                        stroke-width="4">
-                                    </circle>
-                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z">
-                                    </path>
-                                </svg>
-                                Loading vehicle defects...
-                            </div>
+                            <p class="mt-1 text-xs text-gray-500">
+                                Its registered defects will appear here.
+                            </p>
+                        </div>
 
-                            <div x-show="vehicleId && !loadingDefects">
+                        {{-- Loading --}}
+                        <div x-show="vehicleId && loadingDefects"
+                            class="flex items-center justify-center gap-3 py-8 text-sm text-gray-500">
 
-                                {{-- Defect type dropdown --}}
-                                <div>
-                                    <label class="mb-2 block text-sm font-medium text-gray-700">
-                                        Defect Type
+                            <svg class="h-5 w-5 animate-spin text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none"
+                                viewBox="0 0 24 24">
+
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                            </svg>
+
+                            Loading vehicle defects...
+                        </div>
+
+                        {{-- Defect selection --}}
+                        <div x-show="vehicleId && !loadingDefects" x-cloak class="space-y-5">
+
+                            {{-- Filter and Register Button --}}
+                            <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+
+                                {{-- Defect Type Filter --}}
+                                <div class="w-full md:w-[calc(50%-0.625rem)]">
+                                    <label for="selected_defect_type_id"
+                                        class="mb-1.5 block text-sm font-medium text-gray-700">
+                                        Filter by Defect Type
                                     </label>
 
-                                    <select x-model="selectedDefectTypeId"
-                                        class="block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
-                                        <option value="">Choose a defect type</option>
+                                    <select id="selected_defect_type_id" x-model="selectedDefectTypeId" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700
+                               focus:border-gray-500 focus:outline-none">
+                                        <option value="">All defect types</option>
 
-                                        <template x-for="defectType in defectTypes" :key="defectType.id">
-                                            <option :value="String(defectType.id)" x-text="defectType.name">
+                                        @foreach ($defectTypes as $defectType)
+                                            <option value="{{ $defectType->id }}">
+                                                {{ $defectType->name }}
                                             </option>
-                                        </template>
+                                        @endforeach
                                     </select>
                                 </div>
 
-                                {{-- Defect checklist --}}
-                                <div class="mt-5">
+                                {{-- Register Defect --}}
+                                <button type="button" @click="addNewDefect()" :disabled="!vehicleId" class="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg
+                           bg-gray-900 px-4 py-2 text-sm font-medium text-white
+                           transition-colors hover:bg-gray-800
+                           disabled:cursor-not-allowed disabled:opacity-50">
 
-                                    <div x-show="!selectedDefectTypeId" class="rounded-xl bg-gray-50 px-4 py-8 text-center">
-                                        <p class="text-sm text-gray-500">
-                                            Choose a defect type to see its registered defects.
-                                        </p>
-                                    </div>
+                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M12 5v14m7-7H5" />
+                                    </svg>
 
-                                    <div x-show="selectedDefectTypeId">
+                                    Register Defect
+                                </button>
+                            </div>
 
-                                        <div class="mb-3 flex items-center justify-between">
-                                            <p class="text-sm font-semibold text-gray-800">
-                                                Available Defects
-                                            </p>
+                            {{-- Available Defects --}}
+                            <div x-show="selectedDefectTypeId">
 
-                                            <span class="text-xs text-gray-500"
-                                                x-text="filteredDefects().length + ' registered'">
-                                            </span>
-                                        </div>
+                                <div class="mb-3 flex items-center justify-between">
+                                    <h4 class="text-sm font-medium text-gray-700">
+                                        Available Defects
+                                    </h4>
 
-                                        <div class="space-y-3">
+                                    <span class="text-xs text-gray-500"
+                                        x-text="filteredDefects().length + filteredNewDefects().length + ' defects'">
+                                    </span>
+                                </div>
 
-                                            {{-- Existing defects --}}
-                                            <template x-for="defect in filteredDefects()" :key="'existing-' + defect.id">
+                                {{-- Defect Cards --}}
 
-                                                <label
-                                                    class="flex cursor-pointer gap-3 rounded-xl border border-gray-200 p-4 transition hover:border-blue-300 hover:bg-blue-50/30">
+                                {{-- Scrollable Defects List --}}
+                                <div class="max-h-[260px] overflow-y-auto overscroll-contain pr-2">
 
-                                                    <input type="checkbox" :value="String(defect.id)"
-                                                        x-model="selectedDefectIds"
-                                                        class="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                    <div class="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
 
-                                                    <div class="min-w-0 flex-1">
+                                        {{-- Existing Defects --}}
+                                        <template x-for="defect in filteredDefects()" :key="'existing-' + defect.id">
 
-                                                        <div class="flex flex-wrap items-center gap-2">
-                                                            <span class="text-sm font-semibold text-gray-900"
-                                                                x-text="defect.title">
-                                                            </span>
+                                            <label class="flex cursor-pointer items-start gap-3">
 
-                                                            <span
-                                                                class="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600"
-                                                                x-text="defect.occurrences_count + ' occurrences'">
-                                                            </span>
-                                                        </div>
+                                                <input type="checkbox" :value="String(defect.id)"
+                                                    x-model="selectedDefectIds" class="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300
+                               text-blue-600 focus:ring-blue-500">
 
-                                                        <p x-show="defect.description" class="mt-1 text-sm text-gray-500"
-                                                            x-text="defect.description">
-                                                        </p>
+                                                <div class="min-w-0 flex-1">
 
-                                                        <div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                                                    <p class="break-words text-sm font-medium leading-5 text-gray-900"
+                                                        x-text="defect.title">
+                                                    </p>
 
-                                                            <span class="text-gray-400"
-                                                                x-text="'Reported: ' + (defect.reported_at || '—')">
-                                                            </span>
+                                                    <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
 
-                                                            <span x-show="defect.status === 'resolved'"
-                                                                class="rounded-full bg-green-50 px-2 py-1 font-medium text-green-700">
-                                                                Previously resolved
-                                                            </span>
+                                                        <span class="text-gray-500"
+                                                            x-text="defect.occurrences_count + ' occurrences'">
+                                                        </span>
 
-                                                            <span x-show="defect.status === 'in_progress'"
-                                                                class="rounded-full bg-blue-50 px-2 py-1 font-medium text-blue-700">
-                                                                In progress
-                                                            </span>
+                                                        <span class="text-gray-300">·</span>
 
-                                                            <span x-show="defect.status === 'open'"
-                                                                class="rounded-full bg-amber-50 px-2 py-1 font-medium text-amber-700">
-                                                                Open
-                                                            </span>
-                                                        </div>
+                                                        <span x-show="defect.status === 'open'"
+                                                            class="font-medium text-amber-700">
+                                                            Open
+                                                        </span>
 
-                                                        {{-- Unresolved warning --}}
-                                                        <div x-show="defect.has_unresolved_occurrence"
-                                                            class="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+                                                        <span x-show="defect.status === 'in_progress'"
+                                                            class="font-medium text-blue-700">
+                                                            In Progress
+                                                        </span>
 
-                                                            <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24"
-                                                                stroke="currentColor">
-                                                                <path stroke-linecap="round" stroke-linejoin="round"
-                                                                    stroke-width="2"
-                                                                    d="M12 9v3m0 4h.01M10.3 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.7 3.86a2 2 0 00-3.4 0z" />
-                                                            </svg>
-
-                                                            <span>
-                                                                <strong>Already reported:</strong>
-                                                                <span x-text="defect.unresolved_occurrences_count"></span>
-                                                                unresolved occurrence(s) in active maintenance.
-                                                                Check existing reports before adding another.
-                                                            </span>
-                                                        </div>
-
-                                                    </div>
-                                                </label>
-
-                                            </template>
-
-                                            {{-- Newly registered defects (not saved yet) --}}
-                                            <template x-for="defect in filteredNewDefects()" :key="'new-' + defect.index">
-
-                                                <div
-                                                    class="rounded-xl border border-dashed border-blue-300 bg-blue-50/40 p-4">
-
-                                                    <div class="flex items-center justify-between gap-2">
-                                                        <div class="flex items-center gap-2">
-                                                            <span
-                                                                class="flex h-5 w-5 items-center justify-center rounded-full bg-blue-100 text-blue-700">
-                                                                <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24"
-                                                                    stroke="currentColor">
-                                                                    <path stroke-linecap="round" stroke-linejoin="round"
-                                                                        stroke-width="2" d="M5 13l4 4L19 7" />
-                                                                </svg>
-                                                            </span>
-
-                                                            <span class="text-sm font-semibold text-blue-900"
-                                                                x-text="defect.title || 'New defect (enter title below)'">
-                                                            </span>
-                                                        </div>
+                                                        <span x-show="defect.status === 'resolved'"
+                                                            class="font-medium text-green-700">
+                                                            Resolved
+                                                        </span>
 
                                                         <span
-                                                            class="rounded-full bg-blue-100 px-2 py-1 text-xs font-medium text-blue-700">
-                                                            New
+                                                            x-show="!['open', 'in_progress', 'resolved'].includes(defect.status)"
+                                                            class="font-medium text-gray-500" x-text="defect.status">
                                                         </span>
+
                                                     </div>
 
-                                                    <p class="mt-2 text-xs text-blue-700">
-                                                        This defect will be registered and included when you save this
-                                                        maintenance record.
+                                                    <p x-show="defect.description"
+                                                        class="mt-1 line-clamp-2 text-xs leading-5 text-gray-500"
+                                                        x-text="defect.description">
                                                     </p>
+
+                                                    {{-- Compact unresolved warning --}}
+                                                    <div x-show="defect.has_unresolved_occurrence" class="mt-2 inline-flex items-center gap-1 rounded-full
+                                   bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">
+
+                                                        <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor"
+                                                            viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round"
+                                                                stroke-width="2"
+                                                                d="M12 9v3m0 4h.01M10.3 3.9 2.7 17.1A2 2 0 0 0 4.4 20h15.2a2 2 0 0 0 1.7-2.9L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+                                                        </svg>
+
+                                                        Already reported
+                                                    </div>
+
                                                 </div>
+                                            </label>
 
-                                            </template>
+                                        </template>
 
-                                            {{-- No defects in this category --}}
-                                            <div x-show="filteredDefects().length === 0 && filteredNewDefects().length === 0"
-                                                class="rounded-xl border border-dashed border-gray-300 px-4 py-8 text-center">
-                                                <p class="text-sm font-medium text-gray-700">
-                                                    No defects in this category
-                                                </p>
-                                                <p class="mt-1 text-xs text-gray-500">
-                                                    You can register a new defect below.
-                                                </p>
+                                        {{-- Newly Registered Defects --}}
+                                        <template x-for="defect in filteredNewDefects()" :key="'new-' + defect.client_id">
+
+                                            <div class="flex items-start gap-3">
+
+                                                <input type="checkbox" checked disabled class="mt-0.5 h-4 w-4 shrink-0 rounded border-blue-300
+                               bg-blue-100 text-blue-600">
+
+                                                <div class="min-w-0 flex-1">
+
+                                                    <div class="flex flex-wrap items-center gap-2">
+
+                                                        <p class="break-words text-sm font-medium leading-5 text-gray-900"
+                                                            x-text="defect.title">
+                                                        </p>
+
+                                                        <span class="rounded-full bg-blue-100 px-2 py-0.5
+                                         text-xs font-medium text-blue-700">
+                                                            New
+                                                        </span>
+
+                                                    </div>
+
+                                                    <p class="mt-1.5 text-xs text-blue-700">
+                                                        Will be registered
+                                                    </p>
+
+                                                    <button type="button" @click="removeNewDefect(defect.index)"
+                                                        class="mt-1.5 text-xs font-medium text-red-600 hover:text-red-700">
+                                                        Remove
+                                                    </button>
+
+                                                </div>
                                             </div>
 
-                                        </div>
+                                        </template>
+
                                     </div>
+                                </div>
+                                {{-- Empty State --}}
+                                <div x-show="filteredDefects().length === 0 && filteredNewDefects().length === 0"
+                                    class="py-8 text-center">
+
+                                    <p class="text-sm font-medium text-gray-700">
+                                        No defects in this category
+                                    </p>
+
+                                    <p class="mt-1 text-xs text-gray-500">
+                                        Use Register Defect to add a new defect.
+                                    </p>
                                 </div>
 
                             </div>
 
-                            @error('defect_ids')
-                                <p class="text-sm text-red-600">{{ $message }}</p>
-                            @enderror
-
-                            @error('defect_ids.*')
-                                <p class="text-sm text-red-600">{{ $message }}</p>
-                            @enderror
-
-                        </div>
-                    </div>
-
-                    {{-- Register a new defect --}}
-                    <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
-
-                        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div>
-                                <h3 class="text-base font-semibold text-gray-900">
-                                    Register a New Defect
-                                </h3>
-                                <p class="mt-1 text-sm text-gray-500">
-                                    Can't find the defect? Add it to this vehicle.
-                                </p>
+                            {{-- No Category Selected --}}
+                            <div x-show="!selectedDefectTypeId" class="py-6 text-center text-sm text-gray-500">
+                                Choose a defect type to see its registered defects.
                             </div>
 
-                            <button type="button" @click="addNewDefect()"
-                                class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700">
-
-                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M12 4v16m8-8H4" />
-                                </svg>
-
-                                Add Defect
-                            </button>
                         </div>
 
-                        <div class="mt-5 space-y-4">
 
-                            <template x-for="(defect, index) in newDefects" :key="index">
+                        @error('defect_ids')
+                            <p class="text-sm text-red-600">{{ $message }}</p>
+                        @enderror
 
-                                <div class="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                        @error('defect_ids.*')
+                            <p class="text-sm text-red-600">{{ $message }}</p>
+                        @enderror
 
-                                    <div class="mb-4 flex items-center justify-between">
-                                        <span class="text-sm font-semibold text-gray-800">
-                                            New Defect
-                                        </span>
+                    </div>
 
-                                        <button type="button" @click="removeNewDefect(index)"
-                                            class="text-sm font-medium text-red-600 hover:text-red-700">
-                                            Remove
-                                        </button>
-                                    </div>
+                    {{-- REGISTER NEW DEFECT MODAL --}}
+                    <div x-show="newDefectModalOpen" x-cloak x-transition.opacity
+                        @keydown.escape.window="newDefectModalOpen = false"
+                        class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-gray-900/40 p-4">
 
-                                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div @click.outside="newDefectModalOpen = false" x-transition
+                            class="my-auto w-full max-w-lg overflow-hidden rounded-xl bg-white shadow-xl">
 
-                                        <div>
-                                            <label class="mb-1.5 block text-sm font-medium text-gray-700">
-                                                Defect Type
-                                            </label>
+                            {{-- Modal header --}}
+                            <div class="flex items-start justify-between border-b border-gray-100 px-5 py-4 sm:px-6">
 
-                                            <select x-model="defect.defect_type_id"
-                                                @change="selectedDefectTypeId = String(defect.defect_type_id)"
-                                                :name="`new_defects[${index}][defect_type_id]`" required
-                                                class="block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                                <div>
+                                    <h3 class="text-base font-semibold text-gray-900">
+                                        Register New Defect
+                                    </h3>
 
-                                                <option value="">Select type</option>
-
-                                                <template x-for="defectType in defectTypes" :key="defectType.id">
-                                                    <option :value="defectType.id" x-text="defectType.name">
-                                                    </option>
-                                                </template>
-                                            </select>
-                                        </div>
-
-                                        <div>
-                                            <label class="mb-1.5 block text-sm font-medium text-gray-700">
-                                                Defect Title
-                                            </label>
-
-                                            <input type="text" x-model="defect.title" :name="`new_defects[${index}][title]`"
-                                                maxlength="255" required placeholder="e.g. Engine overheating"
-                                                class="block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
-                                        </div>
-
-                                    </div>
-
-                                    <div class="mt-4">
-                                        <label class="mb-1.5 block text-sm font-medium text-gray-700">
-                                            Description
-                                            <span class="font-normal text-gray-400">(Optional)</span>
-                                        </label>
-
-                                        <textarea x-model="defect.description" :name="`new_defects[${index}][description]`"
-                                            rows="2" placeholder="Describe the problem..."
-                                            class="block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500"></textarea>
-                                    </div>
-
+                                    <p class="mt-1 text-sm text-gray-500">
+                                        Add a new defect to the selected vehicle.
+                                    </p>
                                 </div>
 
-                            </template>
+                                <button type="button" @click="newDefectModalOpen = false" aria-label="Close modal"
+                                    class="rounded-lg p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700">
 
-                            <div x-show="newDefects.length === 0"
-                                class="rounded-xl border border-dashed border-gray-300 px-4 py-6 text-center">
-                                <p class="text-sm text-gray-500">
-                                    No new defects added.
-                                </p>
+                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M6 18L18 6M6 6l12 12" />
+                                    </svg>
+                                </button>
+
+                            </div>
+
+                            {{-- Modal body --}}
+                            <div class="space-y-4 px-5 py-5 sm:px-6">
+
+                                {{-- Defect type --}}
+                                <div>
+                                    <label class="mb-1.5 block text-sm font-medium text-gray-700">
+                                        Defect Type
+                                    </label>
+
+                                    <select x-model="newDefectDraft.defect_type_id"
+                                        class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-500">
+
+                                        <option value="">Select defect type</option>
+
+                                        <template x-for="defectType in defectTypes" :key="defectType.id">
+                                            <option :value="String(defectType.id)" x-text="defectType.name"></option>
+                                        </template>
+
+                                    </select>
+
+                                    <p x-show="newDefectErrors.defect_type_id" x-text="newDefectErrors.defect_type_id"
+                                        class="mt-1 text-xs text-red-600">
+                                    </p>
+                                </div>
+
+                                {{-- Title --}}
+                                <div>
+                                    <label class="mb-1.5 block text-sm font-medium text-gray-700">
+                                        Defect Title
+                                    </label>
+
+                                    <input type="text" x-model="newDefectDraft.title" maxlength="255"
+                                        placeholder="e.g. Engine overheating"
+                                        class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-500">
+
+                                    <p x-show="newDefectErrors.title" x-text="newDefectErrors.title"
+                                        class="mt-1 text-xs text-red-600">
+                                    </p>
+                                </div>
+
+                                {{-- Description --}}
+                                <div>
+                                    <label class="mb-1.5 block text-sm font-medium text-gray-700">
+                                        Description
+                                        <span class="font-normal text-gray-400">(Optional)</span>
+                                    </label>
+
+                                    <textarea x-model="newDefectDraft.description" rows="3"
+                                        placeholder="Describe the problem..."
+                                        class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-500"></textarea>
+                                </div>
+
+                            </div>
+
+                            {{-- Modal footer --}}
+                            <div class="flex justify-end gap-3 border-t border-gray-100 bg-gray-50 px-5 py-4 sm:px-6">
+
+                                <button type="button" @click="newDefectModalOpen = false"
+                                    class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-100">
+                                    Cancel
+                                </button>
+
+                                <button type="button" @click="saveNewDefect()"
+                                    class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-gray-800">
+                                    Add Defect
+                                </button>
+
                             </div>
 
                         </div>
                     </div>
-
                 </div>
             </div>
         @endunless
@@ -951,16 +1033,16 @@
 
             <!-- <div class="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-4">
 
-                                                                            <p class="text-sm font-medium text-blue-900">
-                                                                                Parts Cost
-                                                                            </p>
+                                                                                                                        <p class="text-sm font-medium text-blue-900">
+                                                                                                                            Parts Cost
+                                                                                                                        </p>
 
-                                                                            <p class="mt-1 text-sm text-blue-700">
-                                                                                Parts are not entered manually here. Add the actual parts
-                                                                                used after saving the maintenance record.
-                                                                            </p>
+                                                                                                                        <p class="mt-1 text-sm text-blue-700">
+                                                                                                                            Parts are not entered manually here. Add the actual parts
+                                                                                                                            used after saving the maintenance record.
+                                                                                                                        </p>
 
-                                                                        </div> -->
+                                                                                                                    </div> -->
 
         </div>
     @endif

@@ -18,16 +18,19 @@
 
             {{-- Previous --}}
             @if ($paginator->onFirstPage())
-                <span class="cursor-not-allowed rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-300">
-                    Previous
+                <span class="inline-flex h-8 w-8 cursor-not-allowed items-center justify-center text-gray-300">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m15 18-6-6 6-6" />
+                    </svg>
                 </span>
             @else
-                <a href="{{ $paginator->previousPageUrl() }}"
-                    class="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50">
-                    Previous
+                <a href="{{ $paginator->previousPageUrl() }}" aria-label="Previous page"
+                    class="inline-flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors duration-200 hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-300">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m15 18-6-6 6-6" />
+                    </svg>
                 </a>
             @endif
-
 
             {{-- Compact page numbers --}}
             @php
@@ -69,16 +72,19 @@
                 @php $previous = $page; @endphp
             @endforeach
 
-
             {{-- Next --}}
             @if ($paginator->hasMorePages())
-                <a href="{{ $paginator->nextPageUrl() }}"
-                    class="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50">
-                    Next
+                <a href="{{ $paginator->nextPageUrl() }}" aria-label="Next page"
+                    class="inline-flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors duration-200 hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-300">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m9 18 6-6-6-6" />
+                    </svg>
                 </a>
             @else
-                <span class="cursor-not-allowed rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-300">
-                    Next
+                <span class="inline-flex h-8 w-8 cursor-not-allowed items-center justify-center text-gray-300">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m9 18 6-6-6-6" />
+                    </svg>
                 </span>
             @endif
 

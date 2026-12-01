@@ -23,7 +23,7 @@
                 name="vehicle_code"
                 id="vehicle_code"
                 value="{{ old('vehicle_code', $vehicle->vehicle_code ?? '') }}"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
             >
 
             @error('vehicle_code')
@@ -42,7 +42,7 @@
                 name="name"
                 id="name"
                 value="{{ old('name', $vehicle->name ?? '') }}"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
             >
 
             @error('name')
@@ -62,7 +62,7 @@
                 id="type"
                 placeholder="Truck, Forklift, Crane..."
                 value="{{ old('type', $vehicle->type ?? '') }}"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
             >
 
             @error('type')
@@ -81,7 +81,7 @@
                 name="brand"
                 id="brand"
                 value="{{ old('brand', $vehicle->brand ?? '') }}"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
             >
 
             @error('brand')
@@ -100,7 +100,7 @@
                 name="model"
                 id="model"
                 value="{{ old('model', $vehicle->model ?? '') }}"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
             >
 
             @error('model')
@@ -119,7 +119,7 @@
                 name="registration_number"
                 id="registration_number"
                 value="{{ old('registration_number', $vehicle->registration_number ?? '') }}"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
             >
 
             @error('registration_number')
@@ -158,7 +158,7 @@
                 min="0"
                 step="1"
                 placeholder="e.g. 50000"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
             >
 
             <p class="mt-1 text-xs text-gray-500">
@@ -181,7 +181,7 @@
                 name="purchase_date"
                 id="purchase_date"
                 value="{{ old('purchase_date', $vehicle->purchase_date?->format('Y-m-d')) }}"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
             >
 
             @error('purchase_date')
@@ -267,7 +267,7 @@
                 id="notes"
                 rows="6"
                 placeholder="Additional vehicle information..."
-                class="w-full flex-1 rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                class="w-full flex-1 rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
             >{{ old('notes', $vehicle->notes ?? '') }}</textarea>
 
             @error('notes')
