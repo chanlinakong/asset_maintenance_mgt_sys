@@ -27,6 +27,16 @@ class MaintenanceRecordDefect extends Model
         ];
     }
 
+    //mark as in_progress if repair_outcome is null when creating a new record at the start of fixing a defect
+    protected static function booted(): void
+    {
+        static::creating(function (MaintenanceRecordDefect $recordDefect) {
+            if ($recordDefect->getAttribute('repair_outcome') === null) {
+                $recordDefect->setAttribute('repair_outcome', 'in_progress');
+            }
+        });
+    }
+
     public function maintenanceRecord(): BelongsTo
     {
         return $this->belongsTo(MaintenanceRecord::class);

@@ -14,6 +14,7 @@ class MaintenanceAttachment extends Model
         'maintenance_record_id',
         'maintenance_visit_id',
         'maintenance_record_defect_id',
+        'repair_work_id',
         'uploaded_by',
         'file_name',
         'file_path',
@@ -53,5 +54,13 @@ class MaintenanceAttachment extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    public function repairWork(): BelongsTo
+    {
+        return $this->belongsTo(
+            MaintenanceRepairWork::class,
+            'repair_work_id'
+        );
     }
 }

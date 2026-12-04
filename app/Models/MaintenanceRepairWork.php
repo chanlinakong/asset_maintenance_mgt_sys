@@ -47,5 +47,13 @@ class MaintenanceRepairWork extends Model
             'maintenance_repair_work_id'
         );
     }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(
+            MaintenanceAttachment::class,
+            'repair_work_id'
+        )->latest();
+    }
 }
 

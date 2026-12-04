@@ -119,7 +119,7 @@
                             <a href="{{ route('maintenance.show', $maintenance) }}"
                                 class="rounded-lg border px-3 py-1.5 transition-colors
                                                                         hover:border-gray-400 hover:bg-gray-100 hover:text-gray-900
-                                                                        focus:outline-none focus:ring-2 focus:ring-gray-300">View
+                                                                        focus:outline-none">View
                             </a>
 
                             <a href="{{ route('maintenance.edit', $maintenance) }}" class="rounded-lg border border-blue-500 px-3 py-1.5 text-sm font-medium text-blue-600 transition-colors

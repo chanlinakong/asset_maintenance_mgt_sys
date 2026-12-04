@@ -2,6 +2,7 @@ import Alpine from 'alpinejs';
 
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import './repair-activities';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 

@@ -17,6 +17,7 @@ use Illuminate\Validation\Rule;
 class MaintenancePartController extends Controller
 {
     use AuthorizesRequests;
+
     private function verifyOwnership(
         MaintenanceRecord $maintenance,
         MaintenanceVisit $visit,
@@ -78,7 +79,10 @@ class MaintenancePartController extends Controller
         MaintenanceRepairWork $repairWork
     ) {
         $this->verifyOwnership(
-            $maintenance, $visit, $recordDefect, $repairWork
+            $maintenance,
+            $visit,
+            $recordDefect,
+            $repairWork
         );
 
         $data = $request->validate([
@@ -87,19 +91,19 @@ class MaintenancePartController extends Controller
                 'integer',
                 Rule::exists('parts', 'id')->where('is_active', true),
                 Rule::unique('maintenance_parts', 'part_id')
-                    ->where(fn ($query) =>
-                        $query->where(
-                            'maintenance_repair_work_id',
-                            $repairWork->id
-                        )
-                    ),
+                    ->where(fn ($query) => $query->where(
+                        'maintenance_repair_work_id',
+                        $repairWork->id
+                    )),
             ],
             'quantity' => ['required', 'numeric', 'gt:0'],
             'unit_cost' => ['required', 'numeric', 'min:0'],
         ]);
 
-        DB::transaction(function () use (
-            $data, $maintenance, $repairWork
+        $maintenancePart = DB::transaction(function () use (
+            $data,
+            $maintenance,
+            $repairWork
         ) {
             $part = Part::query()
                 ->where('is_active', true)
@@ -108,12 +112,12 @@ class MaintenancePartController extends Controller
             $quantity = (float) $data['quantity'];
             $unitCost = (float) $data['unit_cost'];
 
-            MaintenancePart::create([
+            $maintenancePart = MaintenancePart::create([
                 'maintenance_record_id' => $maintenance->id,
                 'maintenance_repair_work_id' => $repairWork->id,
                 'part_id' => $part->id,
 
-                // Snapshot the catalogue details at the time of use.
+                // Snapshot catalogue details at the time of use.
                 'part_name' => $part->name,
                 'part_code' => $part->part_code,
                 'unit' => $part->unit,
@@ -124,9 +128,47 @@ class MaintenancePartController extends Controller
             ]);
 
             $this->refreshMaintenanceCosts($maintenance->id);
+
+            return $maintenancePart;
         });
 
-        return back()->with('success', 'Spare part added successfully.');
+        // AJAX request: return the new part for Alpine to append.
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => 'Spare part added successfully.',
+
+                'part' => [
+                    'id' => $maintenancePart->id,
+                    'name' => $maintenancePart->part_name,
+                    'code' => $maintenancePart->part_code,
+                    'unit' => $maintenancePart->unit,
+                    'quantity' => (float) $maintenancePart->quantity,
+                    'unit_cost' => (float) $maintenancePart->unit_cost,
+                    'total_cost' => (float) $maintenancePart->total_cost,
+
+                    'update_url' => route('maintenance.parts.update', [
+                        $maintenance,
+                        $visit,
+                        $recordDefect,
+                        $repairWork,
+                        $maintenancePart,
+                    ]),
+
+                    'delete_url' => route('maintenance.parts.destroy', [
+                        $maintenance,
+                        $visit,
+                        $recordDefect,
+                        $repairWork,
+                        $maintenancePart,
+                    ]),
+                ],
+            ], 201);
+        }
+
+        return back()->with(
+            'success',
+            'Spare part added successfully.'
+        );
     }
 
     public function update(
@@ -138,7 +180,10 @@ class MaintenancePartController extends Controller
         MaintenancePart $maintenancePart
     ) {
         $this->verifyOwnership(
-            $maintenance, $visit, $recordDefect, $repairWork
+            $maintenance,
+            $visit,
+            $recordDefect,
+            $repairWork
         );
 
         abort_unless(
@@ -155,7 +200,9 @@ class MaintenancePartController extends Controller
         ]);
 
         DB::transaction(function () use (
-            $data, $maintenance, $maintenancePart
+            $data,
+            $maintenance,
+            $maintenancePart
         ) {
             $quantity = (float) $data['quantity'];
             $unitCost = (float) $data['unit_cost'];
@@ -169,7 +216,10 @@ class MaintenancePartController extends Controller
             $this->refreshMaintenanceCosts($maintenance->id);
         });
 
-        return back()->with('success', 'Spare part updated successfully.');
+        return back()->with(
+            'success',
+            'Spare part updated successfully.'
+        );
     }
 
     public function destroy(
@@ -180,7 +230,10 @@ class MaintenancePartController extends Controller
         MaintenancePart $maintenancePart
     ) {
         $this->verifyOwnership(
-            $maintenance, $visit, $recordDefect, $repairWork
+            $maintenance,
+            $visit,
+            $recordDefect,
+            $repairWork
         );
 
         abort_unless(
@@ -192,13 +245,17 @@ class MaintenancePartController extends Controller
         );
 
         DB::transaction(function () use (
-            $maintenance, $maintenancePart
+            $maintenance,
+            $maintenancePart
         ) {
             $maintenancePart->delete();
 
             $this->refreshMaintenanceCosts($maintenance->id);
         });
 
-        return back()->with('success', 'Spare part removed successfully.');
+        return back()->with(
+            'success',
+            'Spare part removed successfully.'
+        );
     }
 }

@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Throwable;
+use Illuminate\Http\JsonResponse;
+use App\Models\MaintenanceRepairWork;
 
 class MaintenanceAttachmentController extends Controller
 {
@@ -57,12 +59,216 @@ class MaintenanceAttachmentController extends Controller
         );
     }
 
+
+    private function verifyRepairWorkOwnership(
+        MaintenanceRecord $maintenance,
+        MaintenanceVisit $visit,
+        MaintenanceRecordDefect $recordDefect,
+        MaintenanceRepairWork $repairWork
+    ): void {
+        // Check maintenance authorization and active visit.
+        $this->verifyVisitOwnership($maintenance, $visit);
+
+        // Check that the defect belongs to this maintenance and visit.
+        $this->verifyDefectOwnership(
+            $maintenance,
+            $visit,
+            $recordDefect
+        );
+
+        // Check that this repair activity belongs to this defect.
+        abort_unless(
+            (int) $repairWork->maintenance_record_defect_id ===
+            (int) $recordDefect->id,
+            404
+        );
+    }
+
+
+    public function storeRepairWork(
+        Request $request,
+        MaintenanceRecord $maintenance,
+        MaintenanceVisit $visit,
+        MaintenanceRecordDefect $recordDefect,
+        MaintenanceRepairWork $repairWork
+    ): RedirectResponse|JsonResponse {
+
+        $this->verifyRepairWorkOwnership(
+            $maintenance,
+            $visit,
+            $recordDefect,
+            $repairWork
+        );
+
+        $data = $request->validate([
+            'file' => [
+                'required',
+                'file',
+                'max:10240',
+                'mimes:jpg,jpeg,png,webp,pdf',
+            ],
+
+            'attachment_type' => [
+                'required',
+                Rule::in([
+                    'before',
+                    'during',
+                    'after',
+                    'invoice',
+                    'report',
+                    'other',
+                ]),
+            ],
+        ]);
+
+        $file = $request->file('file');
+
+        // Each repair activity has its own storage directory.
+        $path = $file->store(
+            'maintenance/' . $maintenance->id .
+            '/visits/' . $visit->id .
+            '/defects/' . $recordDefect->id .
+            '/repair-works/' . $repairWork->id,
+            'public'
+        );
+
+        try {
+            $attachment = $recordDefect->attachments()->create([
+                'maintenance_record_id' => $maintenance->id,
+                'maintenance_visit_id' => $visit->id,
+                'maintenance_record_defect_id' => $recordDefect->id,
+                'repair_work_id' => $repairWork->id,
+
+                'uploaded_by' => $request->user()->id,
+
+                'file_name' => $file->getClientOriginalName(),
+                'file_path' => $path,
+                'file_type' => $file->getMimeType(),
+                'file_size' => $file->getSize(),
+
+                'attachment_type' => $data['attachment_type'],
+            ]);
+
+        } catch (Throwable $exception) {
+
+            // Remove the uploaded file if database insertion fails.
+            Storage::disk('public')->delete($path);
+
+            throw $exception;
+        }
+
+        // AJAX response: no full-page reload.
+        if ($request->expectsJson()) {
+
+            return response()->json([
+                'message' => 'Repair activity attachment uploaded successfully.',
+
+                'attachment' => [
+                    'id' => $attachment->id,
+
+                    'file_name' => $attachment->file_name,
+
+                    'url' => asset(
+                        'storage/' . $attachment->file_path
+                    ),
+
+                    'is_image' => str_starts_with(
+                        (string) $attachment->file_type,
+                        'image/'
+                    ),
+
+                    'file_size' => $attachment->file_size,
+
+                    'attachment_type' => $attachment->attachment_type,
+
+                    'created_at' => $attachment->created_at
+                            ?->format('d M Y, h:i A'),
+
+                    'uploader' => $request->user()->name,
+
+                    'delete_url' => route(
+                        'maintenance.repair-works.attachments.destroy',
+                        [
+                            'maintenance' => $maintenance->id,
+                            'visit' => $visit->id,
+                            'recordDefect' => $recordDefect->id,
+                            'repairWork' => $repairWork->id,
+                            'attachment' => $attachment->id,
+                        ]
+                    ),
+                ],
+            ], 201);
+        }
+
+        return back()->with(
+            'success',
+            'Repair activity attachment uploaded successfully.'
+        );
+    }
+
+
+    public function destroyRepairWork(
+        Request $request,
+        MaintenanceRecord $maintenance,
+        MaintenanceVisit $visit,
+        MaintenanceRecordDefect $recordDefect,
+        MaintenanceRepairWork $repairWork,
+        MaintenanceAttachment $attachment
+    ): RedirectResponse|JsonResponse {
+
+        $this->verifyRepairWorkOwnership(
+            $maintenance,
+            $visit,
+            $recordDefect,
+            $repairWork
+        );
+
+        // Ensure the attachment belongs to this exact activity.
+        abort_unless(
+            (int) $attachment->maintenance_record_id ===
+            (int) $maintenance->id
+
+            && (int) $attachment->maintenance_visit_id ===
+            (int) $visit->id
+
+            && (int) $attachment->maintenance_record_defect_id ===
+            (int) $recordDefect->id
+
+            && (int) $attachment->repair_work_id ===
+            (int) $repairWork->id,
+
+            404
+        );
+
+        // Delete physical file.
+        Storage::disk('public')->delete(
+            $attachment->file_path
+        );
+
+        $attachmentId = $attachment->id;
+
+        $attachment->delete();
+
+        if ($request->expectsJson()) {
+
+            return response()->json([
+                'message' => 'Repair activity attachment deleted successfully.',
+                'id' => $attachmentId,
+            ]);
+        }
+
+        return back()->with(
+            'success',
+            'Repair activity attachment deleted successfully.'
+        );
+    }
+
     public function store(
         Request $request,
         MaintenanceRecord $maintenance,
         MaintenanceVisit $visit,
         MaintenanceRecordDefect $recordDefect
-    ): RedirectResponse {
+    ): RedirectResponse|JsonResponse {
         $this->verifyVisitOwnership($maintenance, $visit);
 
         $this->verifyDefectOwnership(
@@ -102,7 +308,7 @@ class MaintenanceAttachmentController extends Controller
         );
 
         try {
-            $recordDefect->attachments()->create([
+            $attachment = $recordDefect->attachments()->create([
                 'maintenance_record_id' => $maintenance->id,
                 'maintenance_visit_id' => $visit->id,
                 'uploaded_by' => $request->user()->id,
@@ -118,18 +324,48 @@ class MaintenanceAttachmentController extends Controller
             throw $exception;
         }
 
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => 'Defect attachment uploaded successfully.',
+
+                'attachment' => [
+                    'id' => $attachment->id,
+                    'file_name' => $attachment->file_name,
+                    'url' => asset('storage/' . $attachment->file_path),
+                    'is_image' => str_starts_with(
+                        (string) $attachment->file_type,
+                        'image/'
+                    ),
+                    'file_size' => $attachment->file_size,
+                    'attachment_type' => $attachment->attachment_type,
+                    'created_at' => $attachment->created_at?->format('d M Y, h:i A'),
+                    'uploader' => $request->user()->name,
+
+                    'delete_url' => route(
+                        'maintenance.visits.defects.attachments.destroy',
+                        [
+                            'maintenance' => $maintenance->id,
+                            'visit' => $visit->id,
+                            'recordDefect' => $recordDefect->id,
+                            'attachment' => $attachment->id,
+                        ]
+                    ),
+                ],
+            ], 201);
+        }
+
         return back()->with(
             'success',
             'Defect attachment uploaded successfully.'
         );
     }
-
     public function destroy(
+        Request $request,
         MaintenanceRecord $maintenance,
         MaintenanceVisit $visit,
         MaintenanceRecordDefect $recordDefect,
         MaintenanceAttachment $attachment
-    ): RedirectResponse {
+    ): RedirectResponse|JsonResponse {
         $this->verifyVisitOwnership($maintenance, $visit);
 
         $this->verifyDefectOwnership(
@@ -139,18 +375,22 @@ class MaintenanceAttachmentController extends Controller
         );
 
         abort_unless(
-            (int) $attachment->maintenance_record_id ===
-            (int) $maintenance->id
-            && (int) $attachment->maintenance_visit_id ===
-            (int) $visit->id
-            && (int) $attachment->maintenance_record_defect_id ===
-            (int) $recordDefect->id,
+            (int) $attachment->maintenance_record_id === (int) $maintenance->id
+            && (int) $attachment->maintenance_visit_id === (int) $visit->id
+            && (int) $attachment->maintenance_record_defect_id === (int) $recordDefect->id,
             404
         );
 
         Storage::disk('public')->delete($attachment->file_path);
 
         $attachment->delete();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => 'Defect attachment deleted successfully.',
+                'id' => $attachment->id,
+            ]);
+        }
 
         return back()->with(
             'success',

@@ -247,53 +247,49 @@ class MaintenanceRecordController extends Controller
             );
     }
 
-    public function storeVisit(Request $request, MaintenanceRecord $maintenance)
-    {
+    public function storeVisit(
+        Request $request,
+        MaintenanceRecord $maintenance
+    ) {
         Gate::authorize('update', $maintenance);
 
         $validated = $request->validate([
             'remarks' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        if ($maintenance->status !== MaintenanceStatus::InProgress) {
-            return back()->with(
-                'error',
-                'Visits can only be added to maintenance records that are In Progress.'
-            );
-        }
+        $visit = DB::transaction(function () use ($maintenance, $validated, $request) {
 
-        DB::transaction(function () use ($maintenance, $validated) {
-
-            // 1. Lock the parent maintenance report.
             $lockedMaintenance = MaintenanceRecord::query()
                 ->lockForUpdate()
                 ->findOrFail($maintenance->id);
 
-            // 2. Prevent creating another visit while one is active.
-            $activeVisitExists = $lockedMaintenance->visits()
-                ->where('status', 'in_progress')
-                ->exists();
+            if ($lockedMaintenance->status !== MaintenanceStatus::InProgress) {
+                throw ValidationException::withMessages([
+                    'visit' => 'Visits can only be added when maintenance is In Progress.',
+                ]);
+            }
 
-            if ($activeVisitExists) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+            if (
+                $lockedMaintenance->visits()
+                    ->where('status', 'in_progress')
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
                     'visit' => 'Please complete the current visit before creating another visit.',
                 ]);
             }
 
-            // 3. Calculate the next visit number.
             $nextVisitNumber = (int) $lockedMaintenance->visits()
                 ->max('visit_number') + 1;
 
-            // 4. Create the visit and store the created model in $visit.
             $visit = $lockedMaintenance->visits()->create([
                 'visit_number' => $nextVisitNumber,
                 'status' => 'in_progress',
-                'technician_id' => auth()->id(),
+                'technician_id' => $request->user()->id,
                 'started_at' => now(),
                 'remarks' => $validated['remarks'] ?? null,
             ]);
 
-            // 5. Find all unresolved defect occurrences in this maintenance report.
             $unresolvedDefects = MaintenanceRecordDefect::query()
                 ->where('maintenance_record_id', $lockedMaintenance->id)
                 ->where(function ($query) {
@@ -302,52 +298,137 @@ class MaintenanceRecordController extends Controller
                 })
                 ->get();
 
-            // 6. Assign those defects to the newly created visit.
             $visit->recordDefects()->sync(
                 $unresolvedDefects->modelKeys()
             );
+
+            return $visit;
         });
+
+        $visit->load([
+            'technician',
+            'recordDefects.assetDefect.defectType',
+            'recordDefects.repairWorks.maintenanceParts.part',
+            'recordDefects.attachments.uploader',
+            'recordDefects.repairWorks.attachments.uploader',
+        ]);
+
+        if ($request->expectsJson()) {
+
+            $visitHtml = view('maintenance.partials.visit-card', [
+                'maintenance' => $maintenance,
+                'visit' => $visit,
+                'parts' => Part::query()
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->get(),
+                'canUpdate' => true,
+                'isInProgress' => true,
+            ])->render();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Maintenance visit created successfully.',
+                'visit' => [
+                    'id' => $visit->id,
+                    'visit_number' => $visit->visit_number,
+                    'status' => $visit->status,
+                ],
+                'visit_html' => $visitHtml,
+                'has_active_visit' => true,
+            ], 201);
+        }
 
         return redirect()
             ->route('maintenance.show', $maintenance)
             ->with('success', 'Maintenance visit created successfully.');
     }
 
+
+
     public function completeVisit(
+        Request $request,
         MaintenanceRecord $maintenance,
         MaintenanceVisit $visit
     ) {
         Gate::authorize('update', $maintenance);
 
-        // Ensure this visit belongs to the selected maintenance report.
         abort_unless(
             $visit->maintenance_record_id === $maintenance->id,
             404
         );
 
-        if ($maintenance->status !== MaintenanceStatus::InProgress) {
-            return back()->with(
-                'error',
-                'Visits cannot be completed because this maintenance record is not In Progress.'
-            );
-        }
+        DB::transaction(function () use ($maintenance, $visit) {
 
-        if ($visit->status !== 'in_progress') {
-            return back()->with(
-                'error',
-                'This visit is already completed or is no longer active.'
-            );
-        }
+            $lockedMaintenance = MaintenanceRecord::query()
+                ->lockForUpdate()
+                ->findOrFail($maintenance->id);
 
-        $visit->update([
-            'status' => 'completed',
-            'completed_at' => now(),
+            if ($lockedMaintenance->status !== MaintenanceStatus::InProgress) {
+                throw ValidationException::withMessages([
+                    'visit' => 'This maintenance record is not In Progress.',
+                ]);
+            }
+
+            $lockedVisit = MaintenanceVisit::query()
+                ->where('maintenance_record_id', $lockedMaintenance->id)
+                ->lockForUpdate()
+                ->findOrFail($visit->id);
+
+            if ($lockedVisit->status !== 'in_progress') {
+                throw ValidationException::withMessages([
+                    'visit' => 'This visit has already been completed.',
+                ]);
+            }
+
+            $lockedVisit->update([
+                'status' => 'completed',
+                'completed_at' => now(),
+            ]);
+        });
+
+        $visit->refresh();
+
+        $visit->load([
+            'technician',
+            'recordDefects.assetDefect.defectType',
+            'recordDefects.repairWorks.maintenanceParts.part',
+            'recordDefects.attachments.uploader',
+            'recordDefects.repairWorks.attachments.uploader',
         ]);
+
+        if ($request->expectsJson()) {
+
+            $visitHtml = view('maintenance.partials.visit-card', [
+                'maintenance' => $maintenance,
+                'visit' => $visit,
+                'parts' => Part::query()
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->get(),
+                'canUpdate' => true,
+                'isInProgress' => true,
+            ])->render();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Maintenance visit completed successfully.',
+                'visit' => [
+                    'id' => $visit->id,
+                    'visit_number' => $visit->visit_number,
+                    'status' => $visit->status,
+                ],
+                'visit_html' => $visitHtml,
+                'has_active_visit' => false,
+            ]);
+        }
 
         return redirect()
             ->route('maintenance.show', $maintenance)
             ->with('success', 'Maintenance visit completed successfully.');
     }
+
+
 
     public function show(
         MaintenanceRecord $maintenance
@@ -368,6 +449,7 @@ class MaintenanceRecordController extends Controller
             'visits.recordDefects.assetDefect.defectType',
             'visits.recordDefects.repairWorks.maintenanceParts.part',
             'visits.recordDefects.attachments.uploader',
+            'visits.recordDefects.repairWorks.attachments.uploader',
         ]);
 
         $maintenance->loadMissing([
@@ -505,12 +587,17 @@ class MaintenanceRecordController extends Controller
     ) {
         Gate::authorize('update', $maintenance);
 
+        // Only final outcomes can be submitted.
         $validated = $request->validate([
             'repair_outcome' => [
                 'required',
-                Rule::in(['in_progress', 'resolved', 'unable_to_repair']),
+                Rule::in(['resolved', 'unable_to_repair']),
             ],
-            'outcome_remarks' => ['nullable', 'string', 'max:2000'],
+            'outcome_remarks' => [
+                'nullable',
+                'string',
+                'max:2000',
+            ],
         ]);
 
         DB::transaction(function () use ($maintenance, $visit, $recordDefect, $validated) {
@@ -531,41 +618,50 @@ class MaintenanceRecordController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($recordDefect->id);
 
-            // 4. Only allow updating defects assigned to this visit.
+            // 4. Confirm the defect is assigned to this visit.
             $isAssignedToVisit = $lockedVisit->recordDefects()
                 ->whereKey($lockedDefect->id)
                 ->exists();
 
             if (!$isAssignedToVisit) {
                 throw ValidationException::withMessages([
-                    'repair_outcome' => 'This defect is not assigned to the selected visit.',
+                    'repair_outcome' =>
+                        'This defect is not assigned to the selected visit.',
                 ]);
             }
 
-            // 5. Only allow outcome changes during an active visit.
+            // 5. Only allow changes during an active maintenance visit.
             if (
                 $lockedMaintenance->status !== MaintenanceStatus::InProgress ||
                 $lockedVisit->status !== 'in_progress'
             ) {
                 throw ValidationException::withMessages([
-                    'repair_outcome' => 'Defect outcomes can only be updated during an active maintenance visit.',
+                    'repair_outcome' =>
+                        'Defect outcomes can only be updated during an active maintenance visit.',
                 ]);
             }
 
-            // 6. Update the occurrence outcome.
+            // 6. Prevent changing an outcome after it has been finalized.
+            if ($lockedDefect->repair_outcome !== 'in_progress') {
+                throw ValidationException::withMessages([
+                    'repair_outcome' =>
+                        'This defect outcome has already been recorded and cannot be changed.',
+                ]);
+            }
+
+            // 7. Save the final outcome.
             $lockedDefect->update([
                 'repair_outcome' => $validated['repair_outcome'],
                 'outcome_remarks' => $validated['outcome_remarks'] ?? null,
                 'outcome_recorded_at' => now(),
             ]);
 
-            // 7. Lock the reusable registered vehicle defect.
+            // 8. Lock the reusable registered vehicle defect.
             $assetDefect = AssetDefect::query()
                 ->lockForUpdate()
                 ->findOrFail($lockedDefect->asset_defect_id);
 
-            // 8. Check whether ANY occurrence of this asset defect
-            // is still unresolved in any maintenance report.
+            // 9. Check whether any occurrence is still unresolved.
             $unresolvedOccurrences = $assetDefect
                 ->maintenanceRecordDefects()
                 ->where(function ($query) {
@@ -573,13 +669,14 @@ class MaintenanceRecordController extends Controller
                         ->orWhere('repair_outcome', '!=', 'resolved');
                 });
 
-            $hasUnresolvedOccurrences = (clone $unresolvedOccurrences)->exists();
+            $hasUnresolvedOccurrences = (clone $unresolvedOccurrences)
+                ->exists();
 
             $hasInProgressOccurrences = (clone $unresolvedOccurrences)
                 ->where('repair_outcome', 'in_progress')
                 ->exists();
 
-            // 9. Synchronize the registered asset defect status.
+            // 10. Synchronize the registered asset defect status.
             if (!$hasUnresolvedOccurrences) {
                 $assetDefect->update([
                     'status' => 'resolved',
@@ -595,9 +692,22 @@ class MaintenanceRecordController extends Controller
             }
         });
 
-        return redirect()
-            ->route('maintenance.show', $maintenance)
-            ->with('success', 'Defect outcome and registered asset defect status updated successfully.');
+        // 11. Reload the saved occurrence for the AJAX response.
+        $recordDefect->refresh();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => 'Defect outcome updated successfully.',
+                'repair_outcome' => $recordDefect->repair_outcome,
+                'outcome_remarks' => $recordDefect->outcome_remarks,
+                'outcome_recorded_at' => $recordDefect->outcome_recorded_at,
+            ]);
+        }
+
+        return back()->with(
+            'success',
+            'Defect outcome updated successfully.'
+        );
     }
 
 

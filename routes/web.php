@@ -117,6 +117,18 @@ Route::middleware(['auth', 'role:admin,staff'])->group(function () {
         [MaintenanceAttachmentController::class, 'destroy']
     )->name('maintenance.visits.defects.attachments.destroy');
 
+    // Repair Activity Attachments
+    Route::post(
+        '/maintenance/{maintenance}/visits/{visit}/defects/{recordDefect}/repair-works/{repairWork}/attachments',
+        [MaintenanceAttachmentController::class, 'storeRepairWork']
+    )->name('maintenance.repair-works.attachments.store');
+
+    Route::delete(
+        '/maintenance/{maintenance}/visits/{visit}/defects/{recordDefect}/repair-works/{repairWork}/attachments/{attachment}',
+        [MaintenanceAttachmentController::class, 'destroyRepairWork']
+    )->name('maintenance.repair-works.attachments.destroy');
+
+
 });
 
 Route::middleware('auth')->group(function () {
