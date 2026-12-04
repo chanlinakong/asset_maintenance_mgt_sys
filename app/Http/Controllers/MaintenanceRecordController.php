@@ -591,7 +591,7 @@ class MaintenanceRecordController extends Controller
         $validated = $request->validate([
             'repair_outcome' => [
                 'required',
-                Rule::in(['resolved', 'unable_to_repair']),
+                Rule::in(['resolved', 'deferred', 'unable_to_repair']),
             ],
             'outcome_remarks' => [
                 'nullable',
@@ -641,11 +641,25 @@ class MaintenanceRecordController extends Controller
                 ]);
             }
 
-            // 6. Prevent changing an outcome after it has been finalized.
-            if ($lockedDefect->repair_outcome !== 'in_progress') {
+            //6. A resolved defect occurrence is permanently read-only.If the problem happens again, create a new recurrence.
+            if ($lockedDefect->repair_outcome === 'resolved') {
                 throw ValidationException::withMessages([
                     'repair_outcome' =>
-                        'This defect outcome has already been recorded and cannot be changed.',
+                        'This defect has already been resolved. Record a new recurrence if the problem happens again.',
+                ]);
+            }
+
+            // Only these outcomes can be finalized.
+            if (
+                !in_array($lockedDefect->repair_outcome, [
+                    'in_progress',
+                    'unable_to_repair',
+                    'deferred',
+                ], true)
+            ) {
+                throw ValidationException::withMessages([
+                    'repair_outcome' =>
+                        'This defect occurrence cannot be updated.',
                 ]);
             }
 
@@ -662,6 +676,7 @@ class MaintenanceRecordController extends Controller
                 ->findOrFail($lockedDefect->asset_defect_id);
 
             // 9. Check whether any occurrence is still unresolved.
+            // Check all unresolved occurrences for this registered defect.
             $unresolvedOccurrences = $assetDefect
                 ->maintenanceRecordDefects()
                 ->where(function ($query) {
@@ -669,24 +684,39 @@ class MaintenanceRecordController extends Controller
                         ->orWhere('repair_outcome', '!=', 'resolved');
                 });
 
-            $hasUnresolvedOccurrences = (clone $unresolvedOccurrences)
-                ->exists();
+            $hasUnresolvedOccurrences = (clone $unresolvedOccurrences)->exists();
 
             $hasInProgressOccurrences = (clone $unresolvedOccurrences)
                 ->where('repair_outcome', 'in_progress')
                 ->exists();
 
-            // 10. Synchronize the registered asset defect status.
+            $hasUnableToRepairOccurrences = (clone $unresolvedOccurrences)
+                ->where('repair_outcome', 'unable_to_repair')
+                ->exists();
+
+            $hasDeferredOccurrences = (clone $unresolvedOccurrences)
+                ->where('repair_outcome', 'deferred')
+                ->exists();
+
+            // Synchronize the registered asset defect status.
             if (!$hasUnresolvedOccurrences) {
                 $assetDefect->update([
                     'status' => 'resolved',
                     'resolved_at' => now(),
                 ]);
             } else {
+                $status = match (true) {
+                    $hasInProgressOccurrences => 'in_progress',
+
+                    $hasUnableToRepairOccurrences => 'open',
+
+                    $hasDeferredOccurrences => 'deferred',
+
+                    default => 'open',
+                };
+
                 $assetDefect->update([
-                    'status' => $hasInProgressOccurrences
-                        ? 'in_progress'
-                        : 'open',
+                    'status' => $status,
                     'resolved_at' => null,
                 ]);
             }

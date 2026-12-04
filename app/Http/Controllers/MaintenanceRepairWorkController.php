@@ -37,6 +37,12 @@ class MaintenanceRepairWorkController extends Controller
             (int) $maintenance->id,
             404
         );
+
+        abort_unless(
+            $recordDefect->repair_outcome !== 'resolved',
+            403,
+            'This defect has already been resolved. Its repair activities can no longer be modified.'
+        );
     }
 
     private function verifyRepairWork(
@@ -68,8 +74,8 @@ class MaintenanceRepairWorkController extends Controller
             'remarks' => ['nullable', 'string', 'max:5000'],
         ]);
 
-        DB::transaction(function () use ($data, $visit, $recordDefect) {
-            $visit->repairWorks()->create([
+        $repairWork = DB::transaction(function () use ($data, $visit, $recordDefect) {
+            return $visit->repairWorks()->create([
                 'maintenance_record_defect_id' => $recordDefect->id,
                 'work_description' => $data['work_description'],
                 'quantity' => $data['quantity'] ?? null,
@@ -77,6 +83,13 @@ class MaintenanceRepairWorkController extends Controller
                 'remarks' => $data['remarks'] ?? null,
             ]);
         });
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => 'Repair activity added successfully.',
+                'repair_work' => $repairWork->id,
+            ], 201);
+        }
 
         return back()->with('success', 'Repair activity added successfully.');
     }
@@ -100,10 +113,17 @@ class MaintenanceRepairWorkController extends Controller
 
         $repairWork->update($data);
 
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => 'Repair activity updated successfully.',
+            ]);
+        }
+
         return back()->with('success', 'Repair activity updated successfully.');
     }
 
     public function destroy(
+        Request $request,
         MaintenanceRecord $maintenance,
         MaintenanceVisit $visit,
         MaintenanceRecordDefect $recordDefect,
@@ -119,6 +139,12 @@ class MaintenanceRepairWorkController extends Controller
 
             $this->refreshMaintenanceCosts($maintenance->id);
         });
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => 'Repair activity deleted successfully.',
+            ]);
+        }
 
         return back()->with('success', 'Repair activity deleted successfully.');
     }

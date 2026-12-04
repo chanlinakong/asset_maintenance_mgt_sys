@@ -57,8 +57,14 @@ class MaintenanceAttachmentController extends Controller
                 ->exists(),
             404
         );
-    }
 
+        // Resolved defects are read-only.
+        abort_unless(
+            $recordDefect->repair_outcome !== 'resolved',
+            403,
+            'This defect has already been resolved. Its attachments can no longer be modified.'
+        );
+    }
 
     private function verifyRepairWorkOwnership(
         MaintenanceRecord $maintenance,
@@ -70,20 +76,23 @@ class MaintenanceAttachmentController extends Controller
         $this->verifyVisitOwnership($maintenance, $visit);
 
         // Check that the defect belongs to this maintenance and visit.
+        // This also prevents modifying attachments of resolved defects.
         $this->verifyDefectOwnership(
             $maintenance,
             $visit,
             $recordDefect
         );
 
-        // Check that this repair activity belongs to this defect.
+        // Check that this repair activity belongs to this exact defect
+        // and this exact visit.
         abort_unless(
             (int) $repairWork->maintenance_record_defect_id ===
-            (int) $recordDefect->id,
+            (int) $recordDefect->id
+            && (int) $repairWork->maintenance_visit_id ===
+            (int) $visit->id,
             404
         );
     }
-
 
     public function storeRepairWork(
         Request $request,

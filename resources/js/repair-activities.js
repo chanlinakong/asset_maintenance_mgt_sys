@@ -1,12 +1,16 @@
-window.repairActivityModal = function (config = {}) {
-    return {
+/**
+ * Repair activity modal
+ */
+document.addEventListener('alpine:init', () => {
+    Alpine.data('repairActivityModal', (config = {}) => ({
         show: false,
         saving: false,
 
         mode: 'create',
 
         storeUrl: config.storeUrl,
-        defectId: config.defectId,
+        visitId: Number(config.visitId),
+        defectId: Number(config.defectId),
 
         updateUrl: null,
 
@@ -29,17 +33,20 @@ window.repairActivityModal = function (config = {}) {
 
             this.show = true;
 
-            this.$nextTick(() => {
-                this.$el.querySelector(
-                    '[name="work_description"]'
-                )?.focus();
-            });
+            document.body.classList.add('overflow-hidden');
         },
 
         closeModal() {
             if (this.saving) return;
 
             this.show = false;
+
+            document.body.classList.remove('overflow-hidden');
+
+            this.description = '';
+            this.remarks = '';
+            this.updateUrl = null;
+
             this.errors = {};
             this.generalError = '';
         },
@@ -57,132 +64,173 @@ window.repairActivityModal = function (config = {}) {
                 const response = await fetch(form.action, {
                     method: 'POST',
                     body: new FormData(form),
-
                     headers: {
-                        'Accept': 'application/json',
+                        Accept: 'application/json',
                         'X-Requested-With': 'XMLHttpRequest',
                     },
-
                     credentials: 'same-origin',
                 });
 
-                // Laravel validation errors
+                const result = await response.json().catch(() => ({}));
+
                 if (response.status === 422) {
-                    const result = await response.json();
-
                     this.errors = result.errors || {};
-
+                    this.generalError =
+                        result.message || 'Please check the information you entered.';
                     return;
                 }
 
                 if (!response.ok) {
-                    throw new Error('Unable to save repair activity.');
+                    throw new Error(
+                        result.message || 'Unable to save the repair activity.'
+                    );
                 }
 
                 await refreshRepairActivities(
-                    response,
+                    this.visitId,
                     this.defectId
                 );
 
                 this.show = false;
+                document.body.classList.remove('overflow-hidden');
+
+                this.description = '';
+                this.remarks = '';
+                this.updateUrl = null;
 
             } catch (error) {
-                console.error(error);
+                console.error('Save repair activity error:', error);
 
                 this.generalError =
-                    'Unable to save the repair activity. Please try again.';
-
+                    error.message || 'Something went wrong. Please try again.';
             } finally {
                 this.saving = false;
             }
-        }
-    };
-};
+        },
+    }));
+});
 
 
-// Refresh only the affected defect's repair activity section.
-async function refreshRepairActivities(response, defectId) {
+/**
+ * Refresh one repair-activities section only.
+ *
+ * The composite key prevents updating the wrong visit
+ * when the same defect appears in multiple visits.
+ */
+async function refreshRepairActivities(visitId, defectId) {
+    const sectionKey = `${visitId}-${defectId}`;
 
-    if (!response.redirected) {
-        throw new Error('Unexpected server response.');
+    const selector = `[data-repair-activities="${sectionKey}"]`;
+
+    const currentSection = document.querySelector(selector);
+
+    if (!currentSection) {
+        throw new Error('The current repair activities section was not found.');
+    }
+
+    const response = await fetch(window.location.href, {
+        method: 'GET',
+        headers: {
+            'Accept': 'text/html',
+            'X-Requested-With': 'XMLHttpRequest',
+        },
+        credentials: 'same-origin',
+        cache: 'no-store',
+    });
+
+    if (!response.ok) {
+        throw new Error('Unable to retrieve the updated repair activities.');
     }
 
     const html = await response.text();
 
-    const parser = new DOMParser();
-
-    const newDocument = parser.parseFromString(
+    const newDocument = new DOMParser().parseFromString(
         html,
         'text/html'
     );
 
-    const selector =
-        `[data-repair-activities="${defectId}"]`;
-
-    const currentSection = document.querySelector(selector);
     const updatedSection = newDocument.querySelector(selector);
 
-    if (!currentSection || !updatedSection) {
-        throw new Error(
-            'Unable to refresh repair activities.'
-        );
+    if (!updatedSection) {
+        throw new Error('The updated repair activities section was not found.');
     }
 
+    /*
+     * Replace only the matching section.
+     * Alpine will initialize the newly inserted elements.
+     */
     currentSection.replaceWith(updatedSection);
 }
 
 
-// AJAX DELETE
+/**
+ * Delete repair activity using AJAX.
+ *
+ * This handler is delegated so it continues working
+ * after a repair-activities section is replaced.
+ */
 document.addEventListener('submit', async function (event) {
+    const form = event.target.closest('.js-repair-delete-form');
 
-    const form = event.target;
-
-    if (!form.matches('.js-repair-delete-form')) {
-        return;
-    }
+    if (!form) return;
 
     event.preventDefault();
 
-    if (form.dataset.submitting === 'true') {
+    if (form.dataset.submitting === 'true') return;
+
+    if (!confirm('Are you sure you want to delete this repair activity?')) {
         return;
     }
 
-    if (!confirm(form.dataset.confirm)) {
-        return;
-    }
+    const visitId = Number(form.dataset.visitId);
+    const defectId = Number(form.dataset.defectId);
+
+    const submitButton = form.querySelector('[type="submit"]');
 
     form.dataset.submitting = 'true';
+
+    if (submitButton) {
+        submitButton.disabled = true;
+    }
 
     try {
         const response = await fetch(form.action, {
             method: 'POST',
             body: new FormData(form),
-
             headers: {
                 'Accept': 'application/json',
                 'X-Requested-With': 'XMLHttpRequest',
             },
-
             credentials: 'same-origin',
         });
 
+        const result = await response.json().catch(() => ({}));
+
         if (!response.ok) {
-            throw new Error('Unable to delete repair activity.');
+            throw new Error(
+                result.message || 'Unable to delete the repair activity.'
+            );
         }
 
-        await refreshRepairActivities(
-            response,
-            form.dataset.defectId
-        );
+        await refreshRepairActivities(visitId, defectId);
+
+        window.dispatchEvent(new CustomEvent('repair-activity-deleted', {
+            detail: {
+                visitId,
+                defectId,
+                message: result.message || 'Repair activity deleted successfully.',
+            }
+        }));
 
     } catch (error) {
-        console.error(error);
+        console.error('Delete repair activity error:', error);
 
-        alert(
-            'Unable to delete repair activity. Please try again.'
-        );
+        alert(error.message || 'Unable to delete the repair activity.');
 
         form.dataset.submitting = 'false';
-    }
 
+        if (submitButton) {
+            submitButton.disabled = false;
+        }
+    }
 });
