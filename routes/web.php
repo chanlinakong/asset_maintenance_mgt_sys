@@ -16,6 +16,7 @@ use App\Http\Controllers\MaintenanceRepairWorkController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PartController;
 use App\Http\Controllers\VehicleAttachmentController;
+use App\Http\Controllers\InspectionController;
 
 Route::get('/', function () {
     return redirect()->route('dashboard');
@@ -128,7 +129,29 @@ Route::middleware(['auth', 'role:admin,staff'])->group(function () {
         [MaintenanceAttachmentController::class, 'destroyRepairWork']
     )->name('maintenance.repair-works.attachments.destroy');
 
+    // Inspection Management
 
+    Route::get(
+        '/inspections/vehicles/{vehicle}/available-defects',
+        [InspectionController::class, 'vehicleDefects']
+    )->name('inspections.vehicle-defects');
+
+    Route::post(
+        '/inspections/{inspection}/submit',
+        [InspectionController::class, 'submit']
+    )->name('inspections.submit');
+
+    Route::post(
+        '/inspections/{inspection}/review',
+        [InspectionController::class, 'review']
+    )->name('inspections.review');
+
+    Route::get(
+        '/inspections/{inspection}/available-defects',
+        [InspectionController::class, 'availableDefects']
+    )->name('inspections.available-defects');
+
+    Route::resource('inspections', InspectionController::class);
 });
 
 Route::middleware('auth')->group(function () {

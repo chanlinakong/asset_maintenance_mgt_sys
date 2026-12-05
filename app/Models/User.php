@@ -13,7 +13,7 @@ use App\Enums\UserRole;
 use App\Models\MaintenanceAudit;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['name', 'email', 'password', 'role', 'avatar_path','is_active',])]
+#[Fillable(['name', 'email', 'password', 'role', 'avatar_path', 'is_active',])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -38,5 +38,20 @@ class User extends Authenticatable
     public function maintenanceAudits(): HasMany
     {
         return $this->hasMany(MaintenanceAudit::class);
+    }
+
+    public function inspections(): HasMany
+    {
+        return $this->hasMany(Inspection::class, 'inspected_by');
+    }
+
+    public function inspectionReviews(): HasMany
+    {
+        return $this->hasMany(InspectionReview::class, 'reviewer_id');
+    }
+
+    public function inspectionAttachments(): HasMany
+    {
+        return $this->hasMany(InspectionAttachment::class, 'uploaded_by');
     }
 }

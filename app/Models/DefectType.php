@@ -27,4 +27,9 @@ class DefectType extends Model
     {
         return $this->hasMany(AssetDefect::class);
     }
+
+    public function inspectionFindings(): HasMany
+    {
+        return $this->hasMany(InspectionFinding::class);
+    }
 }

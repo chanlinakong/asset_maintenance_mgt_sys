@@ -31,6 +31,7 @@ class MaintenanceRecord extends Model
         'parts_cost',
         'labor_cost',
         'other_cost',
+        'source_inspection_id',
     ];
 
     protected function casts(): array
@@ -90,5 +91,13 @@ class MaintenanceRecord extends Model
     {
         return $this->hasMany(MaintenanceVisit::class)
             ->orderBy('visit_number');
+    }
+
+    public function sourceInspection(): BelongsTo
+    {
+        return $this->belongsTo(
+            Inspection::class,
+            'source_inspection_id'
+        );
     }
 }

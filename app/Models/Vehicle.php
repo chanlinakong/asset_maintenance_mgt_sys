@@ -80,4 +80,9 @@ class Vehicle extends Model
     {
         return $this->hasMany(VehicleAttachment::class);
     }
+
+    public function inspections(): HasMany
+    {
+        return $this->hasMany(Inspection::class);
+    }
 }

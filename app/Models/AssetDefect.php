@@ -60,4 +60,9 @@ class AssetDefect extends Model
             'recurrence_of_defect_id'
         );
     }
+
+    public function inspectionFindings(): HasMany
+    {
+        return $this->hasMany(InspectionFinding::class);
+    }
 }
