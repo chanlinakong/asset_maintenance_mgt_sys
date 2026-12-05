@@ -15,6 +15,7 @@ use App\Services\ReportService;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Enums\VehicleStatus;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Spatie\Browsershot\Browsershot;
 
 class ReportController extends Controller
 {
@@ -220,6 +221,16 @@ class ReportController extends Controller
             $request->validated()
         );
 
+        /* Spare Parts and Repair Work: Continue using the existing Khmer Excel template. */
+
+        if (($report['report_type'] ?? '') === 'spare_parts_repair') {
+            return ReportExcelExport::downloadSparePartsRepairTemplate(
+                $report
+            );
+        }
+
+        /* Other existing Excel reports */
+
         $filename = str($report['title'])
             ->slug()
             ->append('-' . now()->format('Y-m-d-His') . '.xlsx')
@@ -231,46 +242,69 @@ class ReportController extends Controller
         );
     }
 
+
     public function pdf(
         GenerateReportRequest $request,
         ReportService $reportService
     ) {
+        /* Generate report data */
+
         $report = $reportService->generate(
             $request->validated()
         );
 
-        // Report metadata
+        // Report metadata.
         $report['generated_at'] = now()->format('d M Y h:i A');
+
         $report['generated_by'] = $request->user()->name;
 
-        // Dynamic filename
+        // Dynamic filename.
         $filename = str($report['title'])
             ->slug()
             ->append('-' . now()->format('Y-m-d-His') . '.pdf')
             ->toString();
 
-        // Select PDF template
+        /* Spare Parts and Repair Work PDF */
+
+        if (($report['report_type'] ?? '') === 'spare_parts_repair') {
+            $html = view('reports.pdf.spare-parts-repair', [
+                'report' => $report,
+            ])->render();
+
+            $pdf = Browsershot::html($html)
+                ->format('A4')
+                ->margins(20, 20, 20, 20, 'mm')   // top, right, bottom, left
+                ->showBackground()
+                ->waitUntilNetworkIdle()
+                ->noSandbox()                      // needed on most Linux servers
+                ->pdf();
+
+            return response($pdf, 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            ]);
+        }
+
+        /* Existing PDF reports */
+
         $view = match ($report['report_type'] ?? '') {
             'maintenance_work_photos' =>
                 'reports.pdf.maintenance-work-photos',
 
-            'spare_parts_repair' =>
-                'reports.pdf.spare-parts-repair',
-
             default => 'reports.pdf',
         };
 
-        // Select paper orientation
-        $orientation = in_array(
-            $report['report_type'] ?? '',
-            ['maintenance_work_photos', 'spare_parts_repair'],
-            true
-        ) ? 'portrait' : 'landscape';
+        // Preserve the original paper orientation for existing reports.
+        $orientation = ($report['report_type'] ?? '') === 'maintenance_work_photos'
+            ? 'portrait'
+            : 'landscape';
 
-        // Generate PDF
-        return Pdf::loadView($view, [
-            'report' => $report,
-        ])
+        return Pdf::loadView(
+            $view,
+            [
+                'report' => $report,
+            ]
+        )
             ->setPaper('a4', $orientation)
             ->setOptions([
                 'isHtml5ParserEnabled' => true,

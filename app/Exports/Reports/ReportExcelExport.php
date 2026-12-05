@@ -10,6 +10,10 @@ use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Events\AfterSheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Drawing;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
+use PhpOffice\PhpSpreadsheet\Style\Border;
 
 class ReportExcelExport implements
     FromArray,
@@ -56,18 +60,20 @@ class ReportExcelExport implements
             ['Generated At:', $this->report['generated_at'] ?? now()->format('d/m/Y H:i')],
         ];
 
-        if (in_array($this->reportType, [
-            'maintenance_work_photos',
-            'spare_parts_repair',
-        ], true)) {
+        if (
+            in_array($this->reportType, [
+                'maintenance_work_photos',
+                'spare_parts_repair',
+            ], true)
+        ) {
             $this->rows[] = [
                 'Report Number:',
                 $this->report['report_number'] ?? '',
                 '',
                 'Reported Date:',
                 $record?->reported_at?->format('d/m/Y')
-                    ?? $record?->created_at?->format('d/m/Y')
-                    ?? '',
+                ?? $record?->created_at?->format('d/m/Y')
+                ?? '',
             ];
 
             $this->rows[] = [
@@ -211,6 +217,427 @@ class ReportExcelExport implements
             'Signature',
         ];
     }
+    /**
+     * Generate the Spare Parts and Repair Work Report
+     * using the existing Khmer Excel template.
+     *
+     * Template:
+     * resources/templates/repair-work-spare-parts-report.xlsx
+     *
+     * Column structure:
+     * A     = No.
+     * B:C   = Defect Title (merged)
+     * D:E   = Work Description (merged)
+     * F     = Spare Part
+     * G     = Quantity
+     * H     = Part Resource (reserved for future use)
+     * I     = Note (reserved for future use)
+     *
+     * Row structure:
+     * Row 14    = Table header
+     * Row 15+   = Dynamic report data
+     */
+
+    public static function downloadSparePartsRepairTemplate(
+        array $report
+    ): \Symfony\Component\HttpFoundation\BinaryFileResponse {
+
+        /* 1. Load the existing Excel template */
+
+        $templatePath = resource_path(
+            'templates/repair-work-spare-parts-report.xlsx'
+        );
+
+        if (!file_exists($templatePath)) {
+            throw new \RuntimeException(
+                "Excel template not found: {$templatePath}"
+            );
+        }
+
+        $spreadsheet = IOFactory::load($templatePath);
+
+        $tempPath = null;
+
+        try {
+            $sheet = $spreadsheet->getActiveSheet();
+
+            /* 2. Get maintenance record and vehicle information */
+
+            $record = $report['maintenance_record'] ?? null;
+
+            $vehicle = $report['vehicle'] ?? $record?->vehicle;
+
+            /* 3. Fill report information
+
+             C11 = Vehicle name
+             C12 = Vehicle registration number
+             I10 = Report number
+             I11 = Maintenance start date
+             I12 = Maintenance end date
+            
+            */
+
+            $sheet->setCellValue(
+                'C11',
+                $vehicle?->name ?? ''
+            );
+
+            $sheet->setCellValue(
+                'C12',
+                $vehicle?->registration_number ?? ''
+            );
+
+            $sheet->setCellValue(
+                'I10',
+                $report['report_number'] ?? ''
+            );
+
+            $startDate = $report['start_date']
+                ?? $record?->started_at;
+
+            $sheet->setCellValue(
+                'I11',
+                $startDate
+                ? \Illuminate\Support\Carbon::parse($startDate)->format('d/m/Y')
+                : ''
+            );
+
+            $endDate = $report['end_date']
+                ?? $record?->completed_at;
+
+            $sheet->setCellValue(
+                'I12',
+                $endDate
+                ? \Illuminate\Support\Carbon::parse($endDate)->format('d/m/Y')
+                : ''
+            );
+
+            /* 4. Prepare dynamic table data
+
+             Row 14 = Existing table header
+             Row 15 = First data row
+            
+            */
+
+            $rows = array_values($report['rows'] ?? []);
+
+            $firstDataRow = 15;
+
+            $dataCount = count($rows);
+
+            /* 5. Insert additional rows when necessary */
+
+            if ($dataCount > 1) {
+                $sheet->insertNewRowBefore(
+                    $firstDataRow + 1,
+                    $dataCount - 1
+                );
+            }
+
+            /* 6. Fill report table */
+
+            foreach ($rows as $index => $row) {
+                $excelRow = $firstDataRow + $index;
+
+                /* Copy original template formatting to additional rows. */
+
+                if ($index > 0) {
+                    $sheet->duplicateStyle(
+                        $sheet->getStyle('A15:I15'),
+                        "A{$excelRow}:I{$excelRow}"
+                    );
+
+                    $originalHeight = $sheet
+                        ->getRowDimension(15)
+                        ->getRowHeight();
+
+                    if ($originalHeight !== -1) {
+                        $sheet->getRowDimension($excelRow)
+                            ->setRowHeight($originalHeight);
+                    }
+                }
+
+                /*
+                 * Merge defect title cells B:C.
+                 */
+
+                $defectMergeRange = "B{$excelRow}:C{$excelRow}";
+
+                if (!isset($sheet->getMergeCells()[$defectMergeRange])) {
+                    $sheet->mergeCells($defectMergeRange);
+                }
+
+                /*
+                 * Merge work description cells D:E.
+                 */
+
+                $workMergeRange = "D{$excelRow}:E{$excelRow}";
+
+                if (!isset($sheet->getMergeCells()[$workMergeRange])) {
+                    $sheet->mergeCells($workMergeRange);
+                }
+
+                /*
+                 * Fill values.
+                 */
+
+                $sheet->setCellValue(
+                    "A{$excelRow}",
+                    $index + 1
+                );
+
+                $sheet->setCellValue(
+                    "B{$excelRow}",
+                    $row['defect_title'] ?? ''
+                );
+
+                $sheet->setCellValue(
+                    "D{$excelRow}",
+                    $row['work_description'] ?? ''
+                );
+
+                $sheet->setCellValue(
+                    "F{$excelRow}",
+                    $row['part_name'] ?? ''
+                );
+
+                $quantity = $row['quantity'] ?? null;
+
+                $sheet->setCellValue(
+                    "G{$excelRow}",
+                    $quantity !== null && is_numeric($quantity)
+                    ? (float) $quantity
+                    : ''
+                );
+
+                // H and I are reserved for future implementation.
+            }
+
+            /* 7. Apply table borders and alignment */
+
+            if ($dataCount > 0) {
+                $lastDataRow = $firstDataRow + $dataCount - 1;
+
+                $tableRange = "A{$firstDataRow}:I{$lastDataRow}";
+
+                // Table borders.
+                $sheet->getStyle($tableRange)->applyFromArray([
+                    'borders' => [
+                        'allBorders' => [
+                            'borderStyle' => Border::BORDER_THIN,
+                            'color' => [
+                                'rgb' => '808080',
+                            ],
+                        ],
+                    ],
+                ]);
+
+                // Outside border.
+                $sheet->getStyle($tableRange)->applyFromArray([
+                    'borders' => [
+                        'outline' => [
+                            'borderStyle' => Border::BORDER_MEDIUM,
+                            'color' => [
+                                'rgb' => '404040',
+                            ],
+                        ],
+                    ],
+                ]);
+
+                // General alignment.
+                $sheet->getStyle($tableRange)
+                    ->getAlignment()
+                    ->setVertical(Alignment::VERTICAL_CENTER)
+                    ->setWrapText(true);
+
+                // No.
+                $sheet->getStyle(
+                    "A{$firstDataRow}:A{$lastDataRow}"
+                )->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                    ->setVertical(Alignment::VERTICAL_CENTER);
+
+                // Defect title.
+                $sheet->getStyle(
+                    "B{$firstDataRow}:C{$lastDataRow}"
+                )->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                    ->setVertical(Alignment::VERTICAL_CENTER)
+                    ->setWrapText(true)
+                    ->setIndent(1);
+
+                // Work description.
+                $sheet->getStyle(
+                    "D{$firstDataRow}:E{$lastDataRow}"
+                )->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                    ->setVertical(Alignment::VERTICAL_TOP)
+                    ->setWrapText(true)
+                    ->setIndent(1);
+
+                // Spare part.
+                $sheet->getStyle(
+                    "F{$firstDataRow}:F{$lastDataRow}"
+                )->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                    ->setVertical(Alignment::VERTICAL_CENTER)
+                    ->setWrapText(true)
+                    ->setIndent(1);
+
+                // Quantity.
+                $sheet->getStyle(
+                    "G{$firstDataRow}:G{$lastDataRow}"
+                )->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                    ->setVertical(Alignment::VERTICAL_CENTER);
+
+                // Part resource.
+                $sheet->getStyle(
+                    "H{$firstDataRow}:H{$lastDataRow}"
+                )->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+                    ->setVertical(Alignment::VERTICAL_CENTER)
+                    ->setWrapText(true);
+
+                // Note.
+                $sheet->getStyle(
+                    "I{$firstDataRow}:I{$lastDataRow}"
+                )->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_LEFT)
+                    ->setVertical(Alignment::VERTICAL_TOP)
+                    ->setWrapText(true)
+                    ->setIndent(1);
+
+                // Minimum row height.
+                for (
+                    $row = $firstDataRow;
+                    $row <= $lastDataRow;
+                    $row++
+                ) {
+                    $currentHeight = $sheet
+                        ->getRowDimension($row)
+                        ->getRowHeight();
+
+                    if ($currentHeight === -1 || $currentHeight < 32) {
+                        $sheet->getRowDimension($row)
+                            ->setRowHeight(32);
+                    }
+                }
+            }
+
+            /* 8. Apply header borders */
+
+            $sheet->getStyle('H14:I14')->applyFromArray([
+                'borders' => [
+                    'allBorders' => [
+                        'borderStyle' => Border::BORDER_THIN,
+                        'color' => [
+                            'rgb' => '808080',
+                        ],
+                    ],
+                ],
+            ]);
+
+            /* 9. Preserve print settings */
+
+            $sheet->setShowGridlines(false);
+
+            $sheet->getPageSetup()
+                ->setPaperSize(PageSetup::PAPERSIZE_A4)
+                ->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)
+                ->setFitToWidth(1)
+                ->setFitToHeight(0);
+
+            $sheet->getPageSetup()->setFitToPage(true);
+
+            /* 10. Prepare temporary directory */
+
+            $directory = storage_path('app/temp-reports');
+
+            if (!is_dir($directory)) {
+                if (!mkdir($directory, 0755, true) && !is_dir($directory)) {
+                    throw new \RuntimeException(
+                        'Unable to create temporary report directory.'
+                    );
+                }
+            }
+
+            if (!is_writable($directory)) {
+                throw new \RuntimeException(
+                    "Temporary report directory is not writable: {$directory}"
+                );
+            }
+
+            /* 11. Create temporary Excel workbook */
+
+            $tempBasePath = tempnam($directory, 'repair_report_');
+
+            if ($tempBasePath === false) {
+                throw new \RuntimeException(
+                    'Unable to create temporary Excel report.'
+                );
+            }
+
+            $tempPath = $tempBasePath . '.xlsx';
+
+            if (!rename($tempBasePath, $tempPath)) {
+                @unlink($tempBasePath);
+
+                throw new \RuntimeException(
+                    'Unable to prepare temporary Excel workbook.'
+                );
+            }
+
+            /* 12. Write Excel workbook */
+
+            $writer = IOFactory::createWriter(
+                $spreadsheet,
+                'Xlsx'
+            );
+
+            $writer->save($tempPath);
+
+            /* 13. Verify completed workbook */
+
+            if (!file_exists($tempPath) || filesize($tempPath) === 0) {
+                throw new \RuntimeException(
+                    'The generated Excel workbook is missing or empty.'
+                );
+            }
+
+            /*14. Prepare download filename */
+
+            $reportNumber = preg_replace(
+                '/[^A-Za-z0-9_-]/',
+                '_',
+                $report['report_number'] ?? 'report'
+            );
+
+            $baseFileName = "spare-parts-repair-{$reportNumber}";
+
+            /* 15. Return Excel download */
+
+            return response()
+                ->download(
+                    $tempPath,
+                    "{$baseFileName}.xlsx"
+                )
+                ->deleteFileAfterSend(true);
+
+        } catch (\Throwable $exception) {
+            // Remove incomplete temporary workbook.
+            if ($tempPath !== null && file_exists($tempPath)) {
+                @unlink($tempPath);
+            }
+
+            throw $exception;
+
+        } finally {
+            // Always release PhpSpreadsheet resources.
+            $spreadsheet->disconnectWorksheets();
+        }
+    }
+
 
     public function drawings(): array
     {
@@ -338,7 +765,7 @@ class ReportExcelExport implements
                     )[0];
 
                     $containsTotal = collect($values)->contains(
-                        fn ($value) => is_string($value)
+                        fn($value) => is_string($value)
                             && str_starts_with(strtoupper(trim($value)), 'TOTAL')
                     );
 
@@ -358,10 +785,12 @@ class ReportExcelExport implements
                 }
 
                 // Currency formatting for the original five reports.
-                if (!in_array($this->reportType, [
-                    'maintenance_work_photos',
-                    'spare_parts_repair',
-                ], true)) {
+                if (
+                    !in_array($this->reportType, [
+                        'maintenance_work_photos',
+                        'spare_parts_repair',
+                    ], true)
+                ) {
                     foreach (($this->report['headers'] ?? []) as $index => $heading) {
                         if (
                             is_string($heading)

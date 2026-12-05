@@ -28,9 +28,9 @@ class ReportService
                     'recordDefects.assetDefect.defectType',
                     'maintenanceParts.part',
                     'visits.technician',
-                    'visits.attachments',
                     'visits.repairWorks.maintenanceRecordDefect.assetDefect.defectType',
                     'visits.repairWorks.maintenanceParts.part',
+                    'visits.attachments',
                     'attachments',
                 ])
                 ->findOrFail($filters['maintenance_record_id']);
@@ -818,104 +818,72 @@ class ReportService
         ];
     }
 
-
     private function sparePartsRepairReport(
         MaintenanceRecord $record
     ): array {
         $rows = [];
 
-        // Parts attached directly to the maintenance record.
-        foreach ($record->maintenanceParts as $part) {
-            $rows[] = [
-                'visit_number' => null,
-                'date' => $record->reported_at?->format('d-m-Y'),
-                'technician' => null,
-                'defect_type' => null,
-                'defect' => null,
-                'work_description' => 'General maintenance parts',
-
-                'part_code' => $part->part_code
-                    ?: $part->part?->part_code,
-
-                'part_name' => $part->part_name
-                    ?: $part->part?->name,
-
-                'quantity' => (float) $part->quantity,
-
-                'unit' => $part->unit
-                    ?: $part->part?->unit,
-
-                'unit_cost' => (float) $part->unit_cost,
-                'total_cost' => (float) $part->total_cost,
-                'remarks' => null,
-            ];
-        }
-
-        // Parts used for individual repair activities.
-        foreach ($record->visits as $visit) {
+        foreach ($record->visits->sortBy('visit_number') as $visit) {
             foreach ($visit->repairWorks as $work) {
                 $defect = $work->maintenanceRecordDefect?->assetDefect;
 
-                if ($work->maintenanceParts->isEmpty()) {
+                $parts = $work->maintenanceParts;
+
+                // Preserve repair work even if no spare part was used.
+                if ($parts->isEmpty()) {
                     $rows[] = [
-                        'visit_number' => $visit->visit_number,
-                        'date' => $visit->started_at?->format('d-m-Y'),
-                        'technician' => $visit->technician?->name,
-                        'defect_type' => $defect?->defectType?->name,
-                        'defect' => $defect?->title,
-                        'work_description' => $work->work_description,
-                        'part_code' => null,
-                        'part_name' => null,
+                        'defect_title' => $defect?->title ?? '',
+                        'work_description' => $work->work_description ?? '',
+                        'part_name' => '',
                         'quantity' => null,
-                        'unit' => null,
-                        'unit_cost' => null,
-                        'total_cost' => 0,
-                        'remarks' => $work->remarks,
+                        'part_resource' => '',
+                        'note' => '',
                     ];
 
                     continue;
                 }
 
-                foreach ($work->maintenanceParts as $part) {
+                // Create one report row for each spare part used.
+                foreach ($parts as $part) {
                     $rows[] = [
-                        'visit_number' => $visit->visit_number,
-                        'date' => $visit->started_at?->format('d-m-Y'),
-                        'technician' => $visit->technician?->name,
-                        'defect_type' => $defect?->defectType?->name,
-                        'defect' => $defect?->title,
-                        'work_description' => $work->work_description,
+                        'defect_title' => $defect?->title ?? '',
 
-                        'part_code' => $part->part_code
-                            ?: $part->part?->part_code,
+                        'work_description' => $work->work_description ?? '',
 
                         'part_name' => $part->part_name
-                            ?: $part->part?->name,
+                            ?: $part->part?->name
+                            ?: '',
 
-                        'quantity' => (float) $part->quantity,
+                        'quantity' => $part->quantity,
 
-                        'unit' => $part->unit
-                            ?: $part->part?->unit,
-
-                        'unit_cost' => (float) $part->unit_cost,
-                        'total_cost' => (float) $part->total_cost,
-                        'remarks' => $work->remarks,
+                        // Reserved for future report fields.
+                        'part_resource' => '',
+                        'note' => '',
                     ];
                 }
             }
         }
 
-        $totalPartsCost = collect($rows)->sum('total_cost');
-
         return [
             'report_type' => 'spare_parts_repair',
+
             'title' => 'របាយការណ៍គ្រឿងបន្លាស់ និងការងារជួសជុល',
+
             'subtitle' => 'Spare Parts and Repair Work Report',
 
-            'rows' => $rows,
-            'total_parts_cost' => $totalPartsCost,
-
             'vehicle' => $record->vehicle,
+
             'maintenance_record' => $record,
+
+            'report_number' => $this->reportNumber($record),
+
+            'start_date' => $record->started_at,
+
+            'end_date' => $record->completed_at,
+
+            'rows' => $rows,
+
+            'total_rows' => count($rows),
         ];
     }
 }

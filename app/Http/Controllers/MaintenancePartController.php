@@ -38,17 +38,21 @@ class MaintenancePartController extends Controller
         );
 
         abort_unless(
-            (int) $recordDefect->maintenance_record_id ===
-                (int) $maintenance->id,
+            (int) $recordDefect->maintenance_record_id === (int) $maintenance->id,
             404
         );
 
         abort_unless(
-            (int) $repairWork->maintenance_record_defect_id ===
-                (int) $recordDefect->id
-            && (int) $repairWork->maintenance_visit_id ===
-                (int) $visit->id,
+            (int) $repairWork->maintenance_record_defect_id === (int) $recordDefect->id
+            && (int) $repairWork->maintenance_visit_id === (int) $visit->id,
             404
+        );
+
+        // A resolved defect occurrence is permanently read-only.
+        abort_if(
+            $recordDefect->repair_outcome === 'resolved',
+            403,
+            'This defect has already been resolved. Its repair activities cannot be changed.'
         );
     }
 
@@ -91,7 +95,7 @@ class MaintenancePartController extends Controller
                 'integer',
                 Rule::exists('parts', 'id')->where('is_active', true),
                 Rule::unique('maintenance_parts', 'part_id')
-                    ->where(fn ($query) => $query->where(
+                    ->where(fn($query) => $query->where(
                         'maintenance_repair_work_id',
                         $repairWork->id
                     )),
@@ -100,11 +104,7 @@ class MaintenancePartController extends Controller
             'unit_cost' => ['required', 'numeric', 'min:0'],
         ]);
 
-        $maintenancePart = DB::transaction(function () use (
-            $data,
-            $maintenance,
-            $repairWork
-        ) {
+        $maintenancePart = DB::transaction(function () use ($data, $maintenance, $repairWork) {
             $part = Part::query()
                 ->where('is_active', true)
                 ->findOrFail($data['part_id']);
@@ -187,10 +187,8 @@ class MaintenancePartController extends Controller
         );
 
         abort_unless(
-            (int) $maintenancePart->maintenance_record_id ===
-                (int) $maintenance->id
-            && (int) $maintenancePart->maintenance_repair_work_id ===
-                (int) $repairWork->id,
+            (int) $maintenancePart->maintenance_record_id === (int) $maintenance->id
+            && (int) $maintenancePart->maintenance_repair_work_id === (int) $repairWork->id,
             404
         );
 
@@ -199,11 +197,7 @@ class MaintenancePartController extends Controller
             'unit_cost' => ['required', 'numeric', 'min:0'],
         ]);
 
-        DB::transaction(function () use (
-            $data,
-            $maintenance,
-            $maintenancePart
-        ) {
+        DB::transaction(function () use ($data, $maintenance, $maintenancePart) {
             $quantity = (float) $data['quantity'];
             $unitCost = (float) $data['unit_cost'];
 
@@ -216,6 +210,41 @@ class MaintenancePartController extends Controller
             $this->refreshMaintenanceCosts($maintenance->id);
         });
 
+        // Get the latest values saved in the database.
+        $maintenancePart->refresh();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => 'Spare part updated successfully.',
+
+                'part' => [
+                    'id' => $maintenancePart->id,
+                    'name' => $maintenancePart->part_name,
+                    'code' => $maintenancePart->part_code,
+                    'unit' => $maintenancePart->unit,
+                    'quantity' => (float) $maintenancePart->quantity,
+                    'unit_cost' => (float) $maintenancePart->unit_cost,
+                    'total_cost' => (float) $maintenancePart->total_cost,
+
+                    'update_url' => route('maintenance.parts.update', [
+                        $maintenance,
+                        $visit,
+                        $recordDefect,
+                        $repairWork,
+                        $maintenancePart,
+                    ]),
+
+                    'delete_url' => route('maintenance.parts.destroy', [
+                        $maintenance,
+                        $visit,
+                        $recordDefect,
+                        $repairWork,
+                        $maintenancePart,
+                    ]),
+                ],
+            ]);
+        }
+
         return back()->with(
             'success',
             'Spare part updated successfully.'
@@ -223,6 +252,7 @@ class MaintenancePartController extends Controller
     }
 
     public function destroy(
+        Request $request,
         MaintenanceRecord $maintenance,
         MaintenanceVisit $visit,
         MaintenanceRecordDefect $recordDefect,
@@ -237,21 +267,25 @@ class MaintenancePartController extends Controller
         );
 
         abort_unless(
-            (int) $maintenancePart->maintenance_record_id ===
-                (int) $maintenance->id
-            && (int) $maintenancePart->maintenance_repair_work_id ===
-                (int) $repairWork->id,
+            (int) $maintenancePart->maintenance_record_id === (int) $maintenance->id
+            && (int) $maintenancePart->maintenance_repair_work_id === (int) $repairWork->id,
             404
         );
 
-        DB::transaction(function () use (
-            $maintenance,
-            $maintenancePart
-        ) {
+        $deletedPartId = $maintenancePart->id;
+
+        DB::transaction(function () use ($maintenance, $maintenancePart) {
             $maintenancePart->delete();
 
             $this->refreshMaintenanceCosts($maintenance->id);
         });
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => 'Spare part removed successfully.',
+                'id' => $deletedPartId,
+            ]);
+        }
 
         return back()->with(
             'success',

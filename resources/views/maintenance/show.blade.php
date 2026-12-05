@@ -222,7 +222,7 @@
                             {{ str($status->value)
                     ->replace('_', ' ')
                     ->title()
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            }}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        }}
 
                         </div>
 
@@ -261,19 +261,19 @@
 
             <!-- @if($isCompleted)
 
-                <div class="mt-5 rounded-lg border border-green-200 bg-green-50 p-4">
+                    <div class="mt-5 rounded-lg border border-green-200 bg-green-50 p-4">
 
-                    <p class="font-medium text-green-800">
-                        Maintenance Completed
-                    </p>
+                        <p class="font-medium text-green-800">
+                            Maintenance Completed
+                        </p>
 
-                    <p class="mt-1 text-sm text-green-700">
-                        This maintenance record has been completed.
-                    </p>
+                        <p class="mt-1 text-sm text-green-700">
+                            This maintenance record has been completed.
+                        </p>
 
-                </div>
+                    </div>
 
-            @endif -->
+                @endif -->
 
         </div>
 
@@ -395,7 +395,7 @@
                         {{ $maintenance->reported_at
         ? $maintenance->reported_at->format('d M Y H:i')
         : '-'
-                                                                                                                                                                                                                                                                                                                                    }}
+                                                                                                                                                                                                                                                                                                                                        }}
 
                     </p>
 
@@ -414,7 +414,7 @@
                         {{ $maintenance->started_at
         ? $maintenance->started_at->format('d M Y H:i')
         : '-'
-                                                                                                                                                                                                                                                                                                                                    }}
+                                                                                                                                                                                                                                                                                                                                        }}
 
                     </p>
 
@@ -433,7 +433,7 @@
                         {{ $maintenance->completed_at
         ? $maintenance->completed_at->format('d M Y H:i')
         : '-'
-                                                                                                                                                                                                                                                                                                                                    }}
+                                                                                                                                                                                                                                                                                                                                        }}
 
                     </p>
 
@@ -452,7 +452,7 @@
                         {{ $maintenance->service_kilometers !== null
         ? number_format($maintenance->service_kilometers) . ' km'
         : '-'
-                                                                                                                                                                                                                                                                                                                                    }}
+                                                                                                                                                                                                                                                                                                                                        }}
 
                     </p>
 
@@ -508,13 +508,13 @@
         {{-- MAINTENANCE VISITS --}}
 
         <section id="maintenance-visits-section" x-data="maintenanceVisits({
-                                            visitCount: {{ $maintenance->visits->count() }},
-                                            hasActiveVisit: @js($hasActiveVisit),
-                                            isPending: @js($isPending),
-                                            canUpdate: @js($canUpdate),
-                                            isInProgress: @js($isInProgress),
-                                            isCompleted: @js($isCompleted),
-                                        })" @complete-visit.window="completeVisit($event.detail.button)"
+                                                visitCount: {{ $maintenance->visits->count() }},
+                                                hasActiveVisit: @js($hasActiveVisit),
+                                                isPending: @js($isPending),
+                                                canUpdate: @js($canUpdate),
+                                                isInProgress: @js($isInProgress),
+                                                isCompleted: @js($isCompleted),
+                                            })" @complete-visit.window="completeVisit($event.detail.button)"
             class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
 
             {{-- SECTION HEADER --}}
@@ -673,10 +673,11 @@
 
                             {{-- REGISTER BUTTON --}}
                             <div class="flex justify-end">
-                                <button type="submit" :disabled="submittingVisit" class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5
-                                               text-sm font-semibold text-white shadow-sm transition
-                                               hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60
-                                               focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2">
+                                <button type="submit" :disabled="submittingVisit"
+                                    class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5
+                                                   text-sm font-semibold text-white shadow-sm transition
+                                                   hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60
+                                                   focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2">
 
                                     <svg x-show="!submittingVisit" class="h-4 w-4" fill="none" viewBox="0 0 24 24"
                                         stroke="currentColor" stroke-width="2">
@@ -763,13 +764,34 @@
             </div>
         </section>
 
-        {{--COST SUMMARY --}}
-
+        {{-- COST SUMMARY --}}
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
 
             {{-- Cost breakdown --}}
+            <div x-data="{
+                partsTotal: @js((float) $partsTotal),
+                laborCost: @js((float) $laborCost),
+                otherCost: @js((float) $otherCost),
 
-            <div class="rounded-xl bg-white p-6 shadow-sm">
+                get totalCost() {
+                    return this.partsTotal + this.laborCost + this.otherCost;
+                },
+
+                formatCost(value) {
+                    return Number(value).toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                    });
+                },
+
+                updatePartsCost(event) {
+                    const delta = Number(event.detail?.delta ?? 0);
+
+                    if (!Number.isFinite(delta)) return;
+
+                    this.partsTotal = Math.max(0, this.partsTotal + delta);
+                }
+            }" @maintenance-part-cost-changed.window="updatePartsCost($event)" class="rounded-xl bg-white p-6 shadow-sm">
 
                 <h2 class="text-lg font-semibold text-gray-900">
                     Cost Summary
@@ -779,71 +801,50 @@
                     Total maintenance cost breakdown.
                 </p>
 
-
                 <div class="mt-6 space-y-4">
 
                     {{-- Parts --}}
-
                     <div class="flex items-center justify-between">
+                        <span class="text-gray-500">Parts</span>
 
-                        <span class="text-gray-500">
-                            Parts
-                        </span>
-
-                        <span class="font-medium text-gray-900">
+                        <span class="font-medium text-gray-900 tabular-nums" x-text="'$' + formatCost(partsTotal)">
                             ${{ number_format($partsTotal, 2) }}
                         </span>
-
                     </div>
 
                     {{-- Labor --}}
-
                     <div class="flex items-center justify-between">
+                        <span class="text-gray-500">Labor</span>
 
-                        <span class="text-gray-500">
-                            Labor
-                        </span>
-
-                        <span class="font-medium text-gray-900">
+                        <span class="font-medium text-gray-900 tabular-nums" x-text="'$' + formatCost(laborCost)">
                             ${{ number_format($laborCost, 2) }}
                         </span>
-
                     </div>
 
                     {{-- Other --}}
-
                     <div class="flex items-center justify-between">
+                        <span class="text-gray-500">Other</span>
 
-                        <span class="text-gray-500">
-                            Other
-                        </span>
-
-                        <span class="font-medium text-gray-900">
+                        <span class="font-medium text-gray-900 tabular-nums" x-text="'$' + formatCost(otherCost)">
                             ${{ number_format($otherCost, 2) }}
                         </span>
-
                     </div>
 
                     {{-- Total --}}
-
                     <div class="flex items-center justify-between border-t border-gray-200 pt-4">
-
                         <span class="font-semibold text-gray-900">
                             Total
                         </span>
 
-                        <span class="text-2xl font-bold text-gray-900">
+                        <span class="text-2xl font-bold text-gray-900 tabular-nums" x-text="'$' + formatCost(totalCost)">
                             ${{ number_format($totalCost, 2) }}
                         </span>
-
                     </div>
 
                 </div>
-
             </div>
 
             {{-- Service kilometers --}}
-
             <div class="rounded-xl bg-white p-6 shadow-sm">
 
                 <h2 class="text-lg font-semibold text-gray-900">
@@ -851,30 +852,21 @@
                 </h2>
 
                 <div class="mt-5 space-y-4">
-
                     <div>
-
                         <p class="text-sm text-gray-500">
                             Vehicle Current Kilometers
                         </p>
 
                         <p class="mt-1 text-xl font-semibold text-gray-900">
-
                             {{ $maintenance->vehicle?->current_kilometers !== null
         ? number_format($maintenance->vehicle->current_kilometers) . ' km'
-        : '-'
-                                                                                                                                                                                                                                                                                                                                        }}
-
+        : '-' }}
                         </p>
-
                     </div>
-
                 </div>
-
             </div>
 
         </div>
-
         {{-- GENERAL ATTACHMENTS --}}
         @php
             $generalAttachments = $maintenance->attachments
@@ -948,13 +940,13 @@
 
                         <div
                             class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            @if($audit->action === 'created')
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                bg-green-50 text-green-700
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            @elseif($audit->action === 'status_changed')
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                bg-blue-50 text-blue-700
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            @else
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                bg-gray-100 text-gray-600
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            @endif">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    @if($audit->action === 'created')
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        bg-green-50 text-green-700
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    @elseif($audit->action === 'status_changed')
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        bg-blue-50 text-blue-700
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    @else
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        bg-gray-100 text-gray-600
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    @endif">
 
                             @if($audit->action === 'created')
 
@@ -1006,7 +998,7 @@
                             {{ str($audit->action)
                 ->replace('_', ' ')
                 ->title()
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    }}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            }}
 
                         </p>
 
@@ -1020,14 +1012,14 @@
                                     {{ str($audit->old_status)
                             ->replace('_', ' ')
                             ->title()
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        }}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        }}
 
                                     →
 
                                     {{ str($audit->new_status)
                             ->replace('_', ' ')
                             ->title()
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        }}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        }}
 
                                 </p>
 
@@ -1056,7 +1048,7 @@
                             {{ $audit->created_at
                 ? $audit->created_at->format('d M Y, H:i')
                 : '-'
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    }}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            }}
 
                         </p>
 
