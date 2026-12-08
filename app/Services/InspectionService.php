@@ -113,6 +113,7 @@ class InspectionService
         });
     }
 
+    //materializeFinding() creates the actual asset_defects records for new and recurrence findings and links them to their inspection findings.
     public function submit(Inspection $inspection): Inspection
     {
         return DB::transaction(function () use ($inspection) {

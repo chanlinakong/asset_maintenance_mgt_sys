@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\InspectionSeverity;
 use App\Enums\InspectionType;
+use App\Models\Vehicle;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -12,7 +13,10 @@ class StoreInspectionRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('create', \App\Models\Inspection::class);
+        return $this->user()->can(
+            'create',
+            \App\Models\Inspection::class
+        );
     }
 
     public function rules(): array
@@ -87,13 +91,14 @@ class StoreInspectionRequest extends FormRequest
                 'string',
             ],
 
+            // Draft findings may not have completed details yet.
             'findings.*.before_description' => [
-                'required',
+                'nullable',
                 'string',
             ],
 
             'findings.*.severity' => [
-                'required',
+                'nullable',
                 Rule::enum(InspectionSeverity::class),
             ],
 
@@ -111,6 +116,20 @@ class StoreInspectionRequest extends FormRequest
                 'sometimes',
                 'boolean',
             ],
+
+            // Maximum five photographs for each finding.
+            'findings.*.photos' => [
+                'nullable',
+                'array',
+                'max:5',
+            ],
+
+            'findings.*.photos.*' => [
+                'required',
+                'image',
+                'mimes:jpg,jpeg,png,webp',
+                'max:5120',
+            ],
         ];
     }
 
@@ -118,7 +137,7 @@ class StoreInspectionRequest extends FormRequest
     {
         return [
             function (Validator $validator) {
-                $vehicle = \App\Models\Vehicle::query()
+                $vehicle = Vehicle::query()
                     ->find($this->input('vehicle_id'));
 
                 if (

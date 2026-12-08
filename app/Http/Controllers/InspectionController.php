@@ -15,6 +15,11 @@ use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use App\Enums\InspectionStatus;
+use App\Enums\InspectionType;
+use App\Models\User;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Http\UploadedFile;
 
 class InspectionController extends Controller
 {
@@ -25,6 +30,7 @@ class InspectionController extends Controller
     ) {
     }
 
+
     public function index(Request $request): View
     {
         $this->authorize('viewAny', Inspection::class);
@@ -33,7 +39,14 @@ class InspectionController extends Controller
             ->with(['vehicle', 'inspector'])
             ->withCount('findings');
 
-        if ($search = $request->string('search')->trim()->toString()) {
+        $search = $request->string('search')->trim()->toString();
+        $status = $request->input('status');
+        $inspectionType = $request->input('inspection_type');
+        $from = $request->input('from');
+        $to = $request->input('to');
+        $inspectorId = $request->input('inspector_id');
+
+        if ($search !== '') {
             $query->where(function ($builder) use ($search) {
                 $builder->where('inspection_no', 'like', "%{$search}%")
                     ->orWhereHas('vehicle', function ($vehicleQuery) use ($search) {
@@ -44,38 +57,24 @@ class InspectionController extends Controller
             });
         }
 
-        if ($request->filled('status')) {
-            $query->where('status', $request->input('status'));
+        if ($status) {
+            $query->where('status', $status);
         }
 
-        if ($request->filled('inspection_type')) {
-            $query->where(
-                'inspection_type',
-                $request->input('inspection_type')
-            );
+        if ($inspectionType) {
+            $query->where('inspection_type', $inspectionType);
         }
 
-        if ($request->filled('from')) {
-            $query->whereDate(
-                'inspection_date',
-                '>=',
-                $request->input('from')
-            );
+        if ($from) {
+            $query->whereDate('inspection_date', '>=', $from);
         }
 
-        if ($request->filled('to')) {
-            $query->whereDate(
-                'inspection_date',
-                '<=',
-                $request->input('to')
-            );
+        if ($to) {
+            $query->whereDate('inspection_date', '<=', $to);
         }
 
-        if ($request->filled('inspector_id')) {
-            $query->where(
-                'inspected_by',
-                $request->input('inspector_id')
-            );
+        if ($inspectorId) {
+            $query->where('inspected_by', $inspectorId);
         }
 
         $inspections = $query
@@ -84,20 +83,49 @@ class InspectionController extends Controller
             ->paginate(15)
             ->withQueryString();
 
+        // Summary cards use global counts, not filtered table counts.
         $summary = [
             'total' => Inspection::count(),
-            'draft' => Inspection::where('status', 'draft')->count(),
-            'submitted' => Inspection::where('status', 'submitted')->count(),
-            'returned' => Inspection::where('status', 'returned')->count(),
+            'draft' => Inspection::where('status', InspectionStatus::Draft->value)->count(),
+            'submitted' => Inspection::where('status', InspectionStatus::Submitted->value)->count(),
+            'returned' => Inspection::where('status', InspectionStatus::Returned->value)->count(),
             'maintenance_required' => Inspection::where(
                 'status',
-                'maintenance_required'
+                InspectionStatus::MaintenanceRequired->value
             )->count(),
         ];
 
+        $inspectionTypes = InspectionType::cases();
+        $statuses = InspectionStatus::cases();
+
+        $inspectors = User::query()
+            ->whereHas('inspections')
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $filters = compact(
+            'search',
+            'status',
+            'inspectionType',
+            'from',
+            'to',
+            'inspectorId'
+        );
+
+        // Return only the table when the browser requests AJAX.
+        if ($request->ajax()) {
+            return view('inspections.partials.table', compact(
+                'inspections'
+            ));
+        }
+
         return view('inspections.index', compact(
             'inspections',
-            'summary'
+            'summary',
+            'inspectionTypes',
+            'statuses',
+            'inspectors',
+            'filters'
         ));
     }
 
@@ -120,17 +148,86 @@ class InspectionController extends Controller
         ));
     }
 
-    public function store(
-        StoreInspectionRequest $request
-    ): RedirectResponse {
+    public function store(StoreInspectionRequest $request): RedirectResponse
+    {
+        $validated = $request->validated();
+
+        $this->validateFindingPhotoCounts(
+            new Inspection(),
+            $validated['findings'] ?? []
+        );
+
         $inspection = $this->inspectionService->createDraft(
-            $request->validated(),
+            $validated,
             $request->user()
+        );
+
+        $newFindingIds = $inspection->findings()
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+
+        $this->storeFindingPhotos(
+            $inspection,
+            $validated['findings'] ?? [],
+            $request->user()->id,
+            $newFindingIds
+        );
+
+        if ($request->boolean('submit_for_review')) {
+            $this->authorize('submit', $inspection);
+
+            $inspection = $this->inspectionService->submit($inspection);
+        }
+
+        return redirect()
+            ->route('inspections.show', $inspection)
+            ->with(
+                'success',
+                $request->boolean('submit_for_review')
+                ? 'Inspection submitted for review successfully.'
+                : 'Inspection draft saved successfully.'
+            );
+    }
+
+    public function update(
+        UpdateInspectionRequest $request,
+        Inspection $inspection
+    ): RedirectResponse {
+        $validated = $request->validated();
+
+        $this->validateFindingPhotoCounts(
+            $inspection,
+            $validated['findings'] ?? [],
+            true
+        );
+
+        $previousFindingIds = $inspection->findings()
+            ->pluck('id')
+            ->all();
+
+        $inspection = $this->inspectionService->updateDraft(
+            $inspection,
+            $validated,
+            $request->user()
+        );
+
+        $newFindingIds = $inspection->findings()
+            ->whereNotIn('id', $previousFindingIds)
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+
+        $this->storeFindingPhotos(
+            $inspection,
+            $validated['findings'] ?? [],
+            $request->user()->id,
+            $newFindingIds
         );
 
         return redirect()
             ->route('inspections.show', $inspection)
-            ->with('success', 'Inspection draft created successfully.');
+            ->with('success', 'Inspection draft updated successfully.');
     }
 
     public function show(Inspection $inspection): View
@@ -178,21 +275,6 @@ class InspectionController extends Controller
             'defectTypes'
         ));
     }
-
-    public function update(
-        UpdateInspectionRequest $request,
-        Inspection $inspection
-    ): RedirectResponse {
-        $inspection = $this->inspectionService->updateDraft(
-            $inspection,
-            $request->validated()
-        );
-
-        return redirect()
-            ->route('inspections.show', $inspection)
-            ->with('success', 'Inspection updated successfully.');
-    }
-
     public function submit(
         Request $request,
         Inspection $inspection
@@ -295,4 +377,121 @@ class InspectionController extends Controller
             'resolved_defects' => $resolvedDefects,
         ]);
     }
+
+    /**
+     * Store photographs and associate them with their inspection findings.
+     * This method saves the uploaded image files and creates their database records in inspection_attachments
+     * Existing findings are matched by their database ID.
+     * Newly created findings are matched in the same order as the submitted data.
+     */
+    private function storeFindingPhotos(
+        Inspection $inspection,
+        array $findingsData,
+        int $uploadedBy,
+        array $newFindingIds = []
+    ): void {
+        $newFindingIds = array_values($newFindingIds);
+        $newFindingIndex = 0;
+
+        foreach (array_values($findingsData) as $findingData) {
+            // Find an existing finding belonging to this inspection.
+            if (!empty($findingData['id'])) {
+                $finding = $inspection->findings()
+                    ->whereKey($findingData['id'])
+                    ->first();
+            } else {
+                // Match newly created findings in their original submission order.
+                $newFindingId = $newFindingIds[$newFindingIndex] ?? null;
+                $newFindingIndex++;
+
+                $finding = $newFindingId
+                    ? $inspection->findings()
+                        ->whereKey($newFindingId)
+                        ->first()
+                    : null;
+            }
+
+            $photos = $findingData['photos'] ?? [];
+
+            // Do not silently discard files if a finding cannot be matched.
+            if (!$finding && count($photos) > 0) {
+                throw new \RuntimeException(
+                    'Unable to associate uploaded photographs with an inspection finding.'
+                );
+            }
+
+            if (!$finding) {
+                continue;
+            }
+
+            foreach ($photos as $photo) {
+                if (!$photo instanceof UploadedFile || !$photo->isValid()) {
+                    throw new \RuntimeException(
+                        'An inspection photograph could not be uploaded successfully.'
+                    );
+                }
+
+                // Store the physical image on Laravel's public disk.
+                $path = $photo->store(
+                    "inspection-attachments/{$inspection->id}",
+                    'public'
+                );
+
+                try {
+                    // Save the image metadata against the correct finding.
+                    $finding->attachments()->create([
+                        'uploaded_by' => $uploadedBy,
+                        'file_name' => $photo->getClientOriginalName(),
+                        'file_path' => $path,
+                        'file_type' => $photo->getMimeType(),
+                        'file_size' => $photo->getSize(),
+                        'attachment_type' => 'photo',
+                    ]);
+                } catch (\Throwable $exception) {
+                    // Remove the physical file if its database record cannot be created.
+                    Storage::disk('public')->delete($path);
+
+                    throw $exception;
+                }
+            }
+        }
+    }
+
+    private function validateFindingPhotoCounts(
+        Inspection $inspection,
+        array $findings,
+        bool $isUpdate = false
+    ): void {
+        foreach ($findings as $index => $findingData) {
+            $findingId = $findingData['id'] ?? null;
+
+            $existingCount = 0;
+
+            if ($isUpdate && $findingId) {
+                $finding = $inspection->findings()
+                    ->whereKey($findingId)
+                    ->first();
+
+                if (!$finding) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        "findings.{$index}.id" => 'The selected finding does not belong to this inspection.',
+                    ]);
+                }
+
+                $existingCount = $finding->attachments()
+                    ->where('attachment_type', 'photo')
+                    ->count();
+            }
+
+            $newCount = count($findingData['photos'] ?? []);
+
+            if (($existingCount + $newCount) > 5) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    "findings.{$index}.photos" => 'Each finding can have a maximum of 5 photographs, including previously uploaded photographs.',
+                ]);
+            }
+        }
+    }
+
+
 }
