@@ -30,6 +30,8 @@ class MaintenanceSchedule extends Model
         'last_service_kilometers',
         'next_due_kilometers',
         'is_active',
+        'last_alert_status',
+        'last_alerted_at',
     ];
 
     protected function casts(): array
@@ -38,7 +40,23 @@ class MaintenanceSchedule extends Model
             'last_service_date' => 'date',
             'next_due_date' => 'date',
             'is_active' => 'boolean',
+            'last_alerted_at' => 'datetime',
         ];
+    }
+
+    public function resetAlertTracking(): void
+    {
+        if (
+            $this->last_alert_status === null
+            && $this->last_alerted_at === null
+        ) {
+            return;
+        }
+
+        $this->forceFill([
+            'last_alert_status' => null,
+            'last_alerted_at' => null,
+        ])->save();
     }
 
     /*
@@ -66,7 +84,7 @@ class MaintenanceSchedule extends Model
             return false;
         }
 
-        return $this->next_due_date->isPast();
+        return $this->next_due_date->lt(today());
     }
 
     public function isDueSoonByDate(
@@ -340,6 +358,8 @@ class MaintenanceSchedule extends Model
             }
         }
 
+        $this->last_alert_status = null;
+        $this->last_alerted_at = null;
         $this->save();
     }
 
@@ -354,5 +374,36 @@ class MaintenanceSchedule extends Model
             ])
             ->latest()
             ->first();
+    }
+
+    public function alertDueReason(
+        ?int $currentKilometers = null
+    ): string {
+        $dateOverdue = $this->isDueByDate();
+        $kilometersOverdue = $this->isDueByKilometers(
+            $currentKilometers
+        );
+
+        $dateDueSoon = $this->isDueSoonByDate();
+        $kilometersDueSoon = $this->isKilometersDueSoon(
+            $currentKilometers
+        );
+
+        $dateTriggered = $dateOverdue || $dateDueSoon;
+        $kilometersTriggered = $kilometersOverdue || $kilometersDueSoon;
+
+        if ($dateTriggered && $kilometersTriggered) {
+            return 'both';
+        }
+
+        if ($dateTriggered) {
+            return 'date';
+        }
+
+        if ($kilometersTriggered) {
+            return 'kilometers';
+        }
+
+        return 'none';
     }
 }

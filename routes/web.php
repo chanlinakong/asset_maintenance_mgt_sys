@@ -259,6 +259,11 @@ Route::middleware(['auth', 'role:admin,staff'])->group(function () {
         [NotificationController::class, 'readAll']
     )->name('notifications.read-all');
 
+    Route::patch(
+        '/notifications/{notification}/unread',
+        [NotificationController::class, 'unread']
+    )->name('notifications.unread');
+
     // Maintenance-Attachment
 
     Route::post(
