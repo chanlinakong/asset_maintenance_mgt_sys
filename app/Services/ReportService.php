@@ -33,6 +33,10 @@ class ReportService
                     'visits.attachments',
                     'attachments',
                 ])
+                ->withSum(
+                    'maintenanceParts as calculated_parts_cost',
+                    'total_cost'
+                )
                 ->findOrFail($filters['maintenance_record_id']);
 
             $report = match ($filters['report_type']) {
@@ -55,6 +59,7 @@ class ReportService
                 'maintenance_record' => $record,
                 'vehicle' => $record->vehicle,
                 'report_number' => $this->reportNumber($record),
+                'cost_summary' => $this->costSummary($record),
 
                 // Fixed report configuration
                 'organization' => config('reports.organization'),
@@ -182,6 +187,10 @@ class ReportService
     ): Builder {
         $query = MaintenanceRecord::query()
             ->with('vehicle')
+            ->withSum(
+                'maintenanceParts as calculated_parts_cost',
+                'total_cost'
+            )
             ->when(
                 $filters['maintenance_status'] ?? '',
                 fn(Builder $q, string $status) => $q->where(
@@ -206,6 +215,53 @@ class ReportService
         );
     }
 
+    /**
+     * Get the calculated spare-parts cost.
+     * Source of truth: maintenance_parts.total_cost
+     */
+    private function partsCost(MaintenanceRecord $record): float
+    {
+        return (float) ($record->calculated_parts_cost ?? 0);
+    }
+
+    /**
+     * Get labor cost.
+     */
+    private function laborCost(MaintenanceRecord $record): float
+    {
+        return (float) ($record->labor_cost ?? 0);
+    }
+
+    /**
+     * Get other expenses.
+     */
+    private function otherCost(MaintenanceRecord $record): float
+    {
+        return (float) ($record->other_cost ?? 0);
+    }
+
+    /**
+     * Calculate the actual total maintenance cost.
+     */
+    private function totalCost(MaintenanceRecord $record): float
+    {
+        return $this->partsCost($record)
+            + $this->laborCost($record)
+            + $this->otherCost($record);
+    }
+
+    /**
+     * Return a complete cost summary for a maintenance record.
+     */
+    private function costSummary(MaintenanceRecord $record): array
+    {
+        return [
+            'parts_cost' => $this->partsCost($record),
+            'labor_cost' => $this->laborCost($record),
+            'other_cost' => $this->otherCost($record),
+            'total_cost' => $this->totalCost($record),
+        ];
+    }
 
     private function vehicleStatusReport(array $filters): array
     {
@@ -300,18 +356,30 @@ class ReportService
                 $record->title,
                 $this->formatLabel($record->type),
                 $this->formatLabel($record->status),
-                (float) $record->parts_cost,
-                (float) $record->labor_cost,
-                (float) $record->other_cost,
-                (float) $record->cost,
+
+                $this->partsCost($record),
+                $this->laborCost($record),
+                $this->otherCost($record),
+                $this->totalCost($record),
             ]
         )->all();
 
-        // Calculate totals.
-        $totalPartsCost = $records->sum('parts_cost');
-        $totalLaborCost = $records->sum('labor_cost');
-        $totalOtherCost = $records->sum('other_cost');
-        $totalReportedCost = $records->sum('cost');
+        // Calculate totals using the same cost calculation.
+        $totalPartsCost = $records->sum(
+            fn(MaintenanceRecord $record) => $this->partsCost($record)
+        );
+
+        $totalLaborCost = $records->sum(
+            fn(MaintenanceRecord $record) => $this->laborCost($record)
+        );
+
+        $totalOtherCost = $records->sum(
+            fn(MaintenanceRecord $record) => $this->otherCost($record)
+        );
+
+        $totalReportedCost = $records->sum(
+            fn(MaintenanceRecord $record) => $this->totalCost($record)
+        );
 
         // Add the total row below the records.
         $rows[] = [
@@ -328,6 +396,7 @@ class ReportService
         ];
 
         return [
+            'report_type' => 'maintenance_history',
             'title' => 'Maintenance History Report',
             'headers' => [
                 'Reported Date',
@@ -379,7 +448,7 @@ class ReportService
                             === MaintenanceStatus::Pending->value
                     )->count(),
                     $monthRecords->sum(
-                        fn(MaintenanceRecord $record) => (float) $record->cost
+                        fn(MaintenanceRecord $record) => $this->totalCost($record)
                     ),
                 ];
             }
@@ -407,7 +476,7 @@ class ReportService
         )->count();
 
         $totalCost = $records->sum(
-            fn(MaintenanceRecord $record) => (float) $record->cost
+            fn(MaintenanceRecord $record) => $this->totalCost($record)
         );
 
         // Append the TOTAL row.
@@ -513,7 +582,7 @@ class ReportService
                 $vehicle = $vehicleRecords->first()?->vehicle;
 
                 $totalCost = $vehicleRecords->sum(
-                    fn(MaintenanceRecord $record) => (float) $record->cost
+                    fn(MaintenanceRecord $record) => $this->totalCost($record)
                 );
 
                 $recordCount = $vehicleRecords->count();
@@ -534,7 +603,7 @@ class ReportService
         // Calculate grand totals across all vehicles.
         $totalRecords = $records->count();
         $grandTotalCost = $records->sum(
-            fn(MaintenanceRecord $record) => (float) $record->cost
+            fn(MaintenanceRecord $record) => $this->totalCost($record)
         );
 
         // Append the TOTAL row.

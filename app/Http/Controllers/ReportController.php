@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
 use App\Exports\Reports\ReportExcelExport;
+use App\Exports\Reports\StandardReportExcelExport;
 use App\Http\Requests\GenerateReportRequest;
 use App\Services\ReportService;
 use Maatwebsite\Excel\Facades\Excel;
@@ -229,19 +230,35 @@ class ReportController extends Controller
             );
         }
 
-        /* Other existing Excel reports */
-
         $filename = str($report['title'])
             ->slug()
             ->append('-' . now()->format('Y-m-d-His') . '.xlsx')
             ->toString();
+
+        /* The five standard reports use the black & white layout */
+
+        $standardTypes = [
+            'maintenance_history',
+            'vehicle_status',
+            'monthly_maintenance',
+            'maintenance_schedule',
+            'maintenance_cost',
+        ];
+
+        if (in_array($request->validated()['report_type'] ?? '', $standardTypes, true)) {
+            return Excel::download(
+                new StandardReportExcelExport($report),
+                $filename
+            );
+        }
+
+        /* Other existing Excel reports (e.g. maintenance work photos) */
 
         return Excel::download(
             new ReportExcelExport($report),
             $filename
         );
     }
-
 
     public function pdf(
         GenerateReportRequest $request,
@@ -277,6 +294,34 @@ class ReportController extends Controller
                 ->showBackground()
                 ->waitUntilNetworkIdle()
                 ->noSandbox()                      // needed on most Linux servers
+                ->pdf();
+
+            return response($pdf, 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            ]);
+        }
+
+        $reportType = $request->validated()['report_type'] ?? '';
+
+        $standardTypes = [
+            'maintenance_history',
+            'vehicle_status',
+            'monthly_maintenance',
+            'maintenance_schedule',
+            'maintenance_cost',
+        ];
+
+        if (in_array($reportType, $standardTypes, true)) {
+            $html = view('reports.pdf.standard-report', ['report' => $report])->render();
+
+            $pdf = Browsershot::html($html)
+                ->format('A4')
+                ->landscape()
+                ->margins(0, 0, 0, 0, 'mm')   // margins come from @page in the view
+                ->showBackground()
+                ->waitUntilNetworkIdle()
+                ->noSandbox()
                 ->pdf();
 
             return response($pdf, 200, [

@@ -1,0 +1,157 @@
+@php
+    // Company details shown in the header.
+    $company = 'Port Equipment Co Ltd.';
+    $addressLines = [
+        '*649, 308 Street Preah Ssowath',
+        'Sangkat Sras Chork',
+        'Khan Daun penh, Phnom penh',
+        'Cambodia',
+    ];
+
+    $headers = $report['headers'] ?? [];
+    $allRows = $report['rows'] ?? [];
+
+    // The last row is a TOTAL row when any of its cells starts with "TOTAL".
+    $totalRow = null;
+    if (count($allRows)) {
+        $last = end($allRows);
+        foreach ($last as $cell) {
+            if (is_string($cell) && str_starts_with(strtoupper($cell), 'TOTAL')) {
+                $totalRow = array_pop($allRows);
+                break;
+            }
+        }
+    }
+
+    // Column types are detected from the header text.
+    $colType = collect($headers)->map(function ($h) {
+        $h = strtolower($h);
+        if (str_contains($h, 'cost')) return 'money';
+        foreach (['kilometers', 'records', 'schedules', 'interval', 'completed', 'in progress', 'pending'] as $k) {
+            if (str_contains($h, $k)) return 'number';
+        }
+        return 'text';
+    })->all();
+
+    $fmt = function ($value, $type) {
+        if ($value === null || $value === '') return '';
+        if ($type === 'money') return '$' . number_format((float) $value, 2);
+        if ($type === 'number' && is_numeric($value)) return number_format((float) $value);
+        return $value;
+    };
+
+    $isOpen = fn ($v) => is_string($v) && in_array(strtolower(str_replace('_', ' ', $v)), ['in progress', 'open'], true);
+    $title = $report['title'] ?? 'Report';
+    $colCount = max(count($headers), 1);
+
+    // Position of the TOTAL label cell. Empty cells before it are merged into one
+    // right-aligned label (history/cost reports); if nothing follows it, it spans the table
+    // (vehicle status: "TOTAL VEHICLES: 5").
+    $labelIndex = null;
+    if ($totalRow !== null) {
+        foreach ($totalRow as $i => $cell) {
+            if (is_string($cell) && str_starts_with(strtoupper($cell), 'TOTAL')) {
+                $labelIndex = $i;
+                break;
+            }
+        }
+    }
+    $afterLabelEmpty = $labelIndex !== null
+        && collect(array_slice($totalRow, $labelIndex + 1))->every(fn ($c) => $c === '' || $c === null);
+
+    // Columns shown in bold (the main amount of each row).
+    $boldCols = collect($headers)->map(fn ($h) => in_array(strtolower($h), ['reported cost', 'total cost'], true))->all();
+@endphp
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ $title }}</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<style>
+    @page { size: A4 landscape; margin: 10.6mm 12.7mm; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #fff; color: #000; font-family: 'Inter', Arial, sans-serif; }
+
+    .header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding-bottom: 16px; border-bottom: 2px solid #000; }
+    .company { font-size: 19px; font-weight: 800; letter-spacing: .2px; }
+    .title { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: .2px; text-align: center; }
+    .address { font-size: 10.5px; line-height: 1.55; text-align: right; color: #333; }
+
+    .fields { display: grid; grid-template-columns: 1fr 1fr; column-gap: 48px; row-gap: 9px; margin-top: 20px; font-size: 13.5px; }
+    .field { display: grid; grid-template-columns: 120px 1fr; }
+
+    .section { margin: 26px 0 8px; font-size: 14px; font-weight: 800; letter-spacing: .3px; }
+
+    table { width: 100%; border-collapse: collapse; border-bottom: 2px solid #000; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; }
+    th, td { padding: 4px 6px; min-height: 31px; font-size: 11.5px; border: 0; border-bottom: 1px solid #c8c8c8; vertical-align: middle; font-variant-numeric: tabular-nums; }
+    th { font-size: 10.5px; font-weight: 700; text-align: left; letter-spacing: .2px; padding-top: 9px; padding-bottom: 9px; border-top: 2px solid #000; border-bottom: 1.5px solid #000; }
+    .n { text-align: right; }
+    tr.alt td { background: #f2f2f2; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    td.bold { font-weight: 700; }
+    td.open { font-weight: 700; font-style: italic; }
+    tr.total td { padding-top: 9px; padding-bottom: 9px; font-weight: 800; font-size: 12.5px; border-top: 2px solid #000; border-bottom: 0; background: #fff; }
+</style>
+</head>
+<body>
+
+<div class="header">
+    <div class="company">{{ $company }}</div>
+    <h1 class="title">{{ $title }}</h1>
+    <div class="address">
+        @foreach ($addressLines as $line){{ $line }}<br>@endforeach
+    </div>
+</div>
+
+<div class="fields">
+    <div class="field"><b>Generated At</b><span>: {{ $report['generated_at'] ?? '' }}</span></div>
+    <div class="field"><b>Generated By</b><span>: {{ $report['generated_by'] ?? '' }}</span></div>
+    <div class="field"><b>Date Range</b><span>: {{ $report['period_label'] ?? '' }}</span></div>
+    <div class="field"><b>Vehicle Status</b><span>: {{ ($report['vehicle_status_label'] ?? '') ?: 'All Vehicle Statuses' }}</span></div>
+</div>
+
+<div class="section">Report Details</div>
+
+<table>
+    <thead>
+        <tr>
+            @foreach ($headers as $i => $header)
+                <th class="{{ $colType[$i] !== 'text' ? 'n' : '' }}">{{ $header }}</th>
+            @endforeach
+        </tr>
+    </thead>
+    <tbody>
+        @forelse ($allRows as $row)
+            <tr class="{{ $loop->even ? 'alt' : '' }}">
+                @foreach ($row as $i => $cell)
+                    <td class="{{ ($colType[$i] ?? 'text') !== 'text' ? 'n' : '' }} {{ $isOpen($cell) ? 'open' : '' }} {{ ($boldCols[$i] ?? false) ? 'bold' : '' }}">{{ $fmt($cell, $colType[$i] ?? 'text') }}</td>
+                @endforeach
+            </tr>
+        @empty
+            <tr><td colspan="{{ $colCount }}" style="text-align:center">No records found.</td></tr>
+        @endforelse
+
+        @if ($totalRow !== null)
+            <tr class="total">
+                @if ($labelIndex === null)
+                    @foreach ($totalRow as $i => $cell)
+                        <td class="{{ ($colType[$i] ?? 'text') !== 'text' ? 'n' : '' }}">{{ $fmt($cell, $colType[$i] ?? 'text') }}</td>
+                    @endforeach
+                @elseif ($labelIndex === 0 && $afterLabelEmpty)
+                    <td colspan="{{ $colCount }}">{{ $totalRow[0] }}</td>
+                @else
+                    <td colspan="{{ $labelIndex + 1 }}" class="{{ $labelIndex > 0 ? 'n' : '' }}" style="letter-spacing:1px">{{ $totalRow[$labelIndex] }}</td>
+                    @foreach ($totalRow as $i => $cell)
+                        @continue($i <= $labelIndex)
+                        <td class="{{ ($colType[$i] ?? 'text') !== 'text' ? 'n' : '' }}">{{ $fmt($cell, $colType[$i] ?? 'text') }}</td>
+                    @endforeach
+                @endif
+            </tr>
+        @endif
+    </tbody>
+</table>
+
+</body>
+</html>
