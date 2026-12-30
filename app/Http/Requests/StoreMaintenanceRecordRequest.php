@@ -4,11 +4,15 @@ namespace App\Http\Requests;
 
 use App\Enums\MaintenanceStatus;
 use App\Enums\MaintenanceType;
+use App\Enums\VehicleStatus;
+use App\Models\AssetDefect;
+use App\Models\Crane;
+use App\Models\MaintenanceRecord;
+use App\Models\MaintenanceSchedule;
+use App\Models\Vehicle;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
-use App\Models\MaintenanceRecord;
-use App\Enums\VehicleStatus;
 
 class StoreMaintenanceRecordRequest extends FormRequest
 {
@@ -19,10 +23,19 @@ class StoreMaintenanceRecordRequest extends FormRequest
 
     public function rules(): array
     {
+        $isCrane = $this->filled('crane_id');
+
         return [
             'vehicle_id' => [
-                'required',
+                'nullable',
+                'integer',
                 'exists:vehicles,id',
+            ],
+
+            'crane_id' => [
+                'nullable',
+                'integer',
+                'exists:cranes,id',
             ],
 
             'title' => [
@@ -40,10 +53,6 @@ class StoreMaintenanceRecordRequest extends FormRequest
                 'required',
                 Rule::enum(MaintenanceType::class),
             ],
-
-            // 'status' => [
-            //     MaintenanceStatus::Pending->value,
-            // ],
 
             'reported_at' => [
                 'required',
@@ -67,6 +76,7 @@ class StoreMaintenanceRecordRequest extends FormRequest
             ],
 
             'service_kilometers' => [
+                Rule::prohibitedIf(fn () => $isCrane),
                 'nullable',
                 'integer',
                 'min:0',
@@ -82,22 +92,25 @@ class StoreMaintenanceRecordRequest extends FormRequest
                 'nullable',
                 'string',
             ],
-            'maintenance_schedule_id' => [
-                'nullable',
-                'required_if:type,preventive',
 
-                Rule::prohibitedIf(
-                    fn() => $this->input('type') !== MaintenanceType::Preventive->value
+            'maintenance_schedule_id' => [
+                Rule::prohibitedIf(fn () => $isCrane),
+
+                Rule::requiredIf(
+                    fn () =>
+                        !$isCrane
+                        && $this->input('type')
+                            === MaintenanceType::Preventive->value
                 ),
 
+                'nullable',
                 'integer',
 
                 Rule::exists('maintenance_schedules', 'id')
                     ->where(function ($query) {
-                        $query->where(
-                            'vehicle_id',
-                            $this->input('vehicle_id')
-                        )->where('is_active', true);
+                        $query
+                            ->where('vehicle_id', $this->input('vehicle_id'))
+                            ->where('is_active', true);
                     }),
             ],
 
@@ -106,7 +119,7 @@ class StoreMaintenanceRecordRequest extends FormRequest
                 'array',
 
                 Rule::prohibitedIf(
-                    fn() => !in_array(
+                    fn () => !in_array(
                         $this->input('type'),
                         [
                             MaintenanceType::Corrective->value,
@@ -130,7 +143,7 @@ class StoreMaintenanceRecordRequest extends FormRequest
                 'max:20',
 
                 Rule::prohibitedIf(
-                    fn() => !in_array(
+                    fn () => !in_array(
                         $this->input('type'),
                         [
                             MaintenanceType::Corrective->value,
@@ -158,20 +171,61 @@ class StoreMaintenanceRecordRequest extends FormRequest
                 'nullable',
                 'string',
             ],
-
         ];
     }
+
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
-
-            // Validate that selected defects belong to this vehicle
-// and are not already being handled by another active report.
-
             $vehicleId = $this->input('vehicle_id');
+            $craneId = $this->input('crane_id');
 
-            $defectIds = $this->input('defect_ids', []);
+            /*
+             * Exactly one asset must be selected.
+             */
+            if (filled($vehicleId) === filled($craneId)) {
+                $validator->errors()->add(
+                    'asset',
+                    'Select exactly one vehicle or crane.'
+                );
 
+                return;
+            }
+
+            /*
+             * Validate the selected asset's operational status.
+             */
+            if (filled($vehicleId)) {
+                $vehicle = Vehicle::find($vehicleId);
+
+                if (
+                    $vehicle
+                    && $vehicle->status === VehicleStatus::OutOfService
+                ) {
+                    $validator->errors()->add(
+                        'vehicle_id',
+                        'Maintenance cannot be created for a vehicle that is out of service.'
+                    );
+                }
+            }
+
+            if (filled($craneId)) {
+                $crane = Crane::find($craneId);
+
+                if (
+                    $crane
+                    && $crane->status === 'out_of_service'
+                ) {
+                    $validator->errors()->add(
+                        'crane_id',
+                        'Maintenance cannot be created for a crane that is out of service.'
+                    );
+                }
+            }
+
+            /*
+             * Validate existing defects against the selected asset.
+             */
             $type = MaintenanceType::tryFrom(
                 (string) $this->input('type')
             );
@@ -185,12 +239,23 @@ class StoreMaintenanceRecordRequest extends FormRequest
                 true
             );
 
-            if ($allowsDefects && is_array($defectIds) && count($defectIds) > 0) {
+            $defectIds = $this->input('defect_ids', []);
 
-                $validDefectIds = \App\Models\AssetDefect::query()
+            if (
+                $allowsDefects
+                && is_array($defectIds)
+                && count($defectIds) > 0
+            ) {
+                $assetColumn = filled($vehicleId)
+                    ? 'vehicle_id'
+                    : 'crane_id';
+
+                $assetId = $vehicleId ?: $craneId;
+
+                $validDefectIds = AssetDefect::query()
                     ->whereIn('id', $defectIds)
-                    ->where('vehicle_id', $vehicleId)
-                    ->whereIn('status', ['open', 'in_progress', 'resolved'])
+                    ->where($assetColumn, $assetId)
+                    ->whereIn('status', ['open', 'in_progress'])
                     ->whereDoesntHave(
                         'maintenanceRecordDefects',
                         function ($query) {
@@ -206,52 +271,38 @@ class StoreMaintenanceRecordRequest extends FormRequest
                         }
                     )
                     ->pluck('id')
-                    ->map(fn($id) => (int) $id)
+                    ->map(fn ($id) => (int) $id)
                     ->all();
 
                 $submittedIds = array_map('intval', $defectIds);
 
-                $invalidIds = array_diff($submittedIds, $validDefectIds);
-
-                if (!empty($invalidIds)) {
+                if (
+                    array_diff(
+                        $submittedIds,
+                        $validDefectIds
+                    )
+                ) {
                     $validator->errors()->add(
                         'defect_ids',
-                        'One or more selected defects do not belong to this vehicle, are already resolved, or are being handled by another active maintenance report.'
+                        'One or more selected defects do not belong to the selected asset, are already resolved, or are being handled by another active maintenance record.'
                     );
                 }
             }
 
-            $vehicle = \App\Models\Vehicle::find(
-                $this->input('vehicle_id')
-            );
-
+            /*
+             * Vehicle kilometer validation.
+             */
             if (
-                $vehicle
-                && $vehicle->status === VehicleStatus::OutOfService
+                filled($vehicleId)
+                && $this->filled('service_kilometers')
             ) {
-                $validator->errors()->add(
-                    'vehicle_id',
-                    'Maintenance cannot be created for a vehicle that is out of service.'
-                );
-            }
-
-            $serviceKilometers =
-                $this->input('service_kilometers');
-
-            if (
-                $vehicleId
-                && $serviceKilometers !== null
-            ) {
-                $vehicle = \App\Models\Vehicle::find(
-                    $this->input('vehicle_id')
-                );
+                $vehicle = Vehicle::find($vehicleId);
 
                 if (
                     $vehicle
-                    && $this->filled('service_kilometers')
                     && $vehicle->current_kilometers !== null
                     && (int) $this->input('service_kilometers')
-                    < $vehicle->current_kilometers
+                        < $vehicle->current_kilometers
                 ) {
                     $validator->errors()->add(
                         'service_kilometers',
@@ -260,72 +311,65 @@ class StoreMaintenanceRecordRequest extends FormRequest
                 }
             }
 
-            $status = MaintenanceStatus::tryFrom(
-                $this->input('status')
-            );
-
-            // $status = MaintenanceStatus::tryFrom(
-            //     $this->input(
-            //         'status',
-            //         MaintenanceStatus::Pending->value
-            //     )
-            // );
-
-            if (!$status) {
-                return;
-            }
-
-            $startedAt = $this->input('started_at');
-            $completedAt = $this->input('completed_at');
-
-            if (
-                $status === MaintenanceStatus::Pending
-                && ($startedAt || $completedAt)
-            ) {
-                $validator->errors()->add(
-                    'status',
-                    'Pending maintenance cannot have start or completion dates.'
+            /*
+             * Validate supplied status dates, if status is provided.
+             * The controller currently sets new records to Pending.
+             */
+            if ($this->filled('status')) {
+                $status = MaintenanceStatus::tryFrom(
+                    (string) $this->input('status')
                 );
+
+                if (!$status) {
+                    return;
+                }
+
+                $startedAt = $this->input('started_at');
+                $completedAt = $this->input('completed_at');
+
+                if (
+                    $status === MaintenanceStatus::Pending
+                    && ($startedAt || $completedAt)
+                ) {
+                    $validator->errors()->add(
+                        'status',
+                        'Pending maintenance cannot have start or completion dates.'
+                    );
+                }
+
+                if (
+                    $status === MaintenanceStatus::InProgress
+                    && $completedAt
+                ) {
+                    $validator->errors()->add(
+                        'completed_at',
+                        'An in-progress maintenance cannot have a completion date.'
+                    );
+                }
+
+                if (
+                    $status === MaintenanceStatus::Cancelled
+                    && ($startedAt || $completedAt)
+                ) {
+                    $validator->errors()->add(
+                        'status',
+                        'Cancelled maintenance cannot have start or completion dates.'
+                    );
+                }
             }
 
-            if (
-                $status === MaintenanceStatus::InProgress
-                && $completedAt
-            ) {
-                $validator->errors()->add(
-                    'completed_at',
-                    'An in-progress maintenance cannot have a completion date.'
-                );
-            }
-
-            if (
-                $status === MaintenanceStatus::Cancelled
-                && ($startedAt || $completedAt)
-            ) {
-                $validator->errors()->add(
-                    'status',
-                    'Cancelled maintenance cannot have start or completion dates.'
-                );
-            }
-
-            $type = MaintenanceType::tryFrom(
-                $this->input('type')
-            );
-
-            $scheduleId =
-                $this->input('maintenance_schedule_id');
+            /*
+             * Prevent duplicate active preventive maintenance records.
+             * Preventive schedules are currently vehicle-only.
+             */
+            $scheduleId = $this->input('maintenance_schedule_id');
 
             if (
                 $type === MaintenanceType::Preventive
                 && $scheduleId
-                && $this->input('status') ===
-                MaintenanceStatus::Completed->value
+                && filled($vehicleId)
             ) {
-
-                $schedule =
-                    \App\Models\MaintenanceSchedule::find(
-                        $scheduleId
-                    );
+                $schedule = MaintenanceSchedule::find($scheduleId);
 
                 if (
                     $schedule
@@ -337,19 +381,9 @@ class StoreMaintenanceRecordRequest extends FormRequest
                         'Service kilometers are required for this kilometer-based preventive maintenance.'
                     );
                 }
-            }
-
-            //Prevent duplicate Pending and In progress for the same schedule
-            if (
-                $type === MaintenanceType::Preventive
-                && $scheduleId
-            ) {
 
                 $exists = MaintenanceRecord::query()
-                    ->where(
-                        'maintenance_schedule_id',
-                        $scheduleId
-                    )
+                    ->where('maintenance_schedule_id', $scheduleId)
                     ->whereIn('status', [
                         MaintenanceStatus::Pending->value,
                         MaintenanceStatus::InProgress->value,

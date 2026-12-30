@@ -18,9 +18,7 @@
         </div>
 
         {{-- Form --}}
-        <form
-            method="POST"
-            action="{{ route('vehicles.update', $vehicle) }}"
+        <form method="POST" action="{{ route('vehicles.update', $vehicle) }}"
             class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
 
             @csrf
@@ -32,7 +30,8 @@
             </div>
 
             {{-- Actions --}}
-            <div class="flex flex-col-reverse gap-3 border-t border-gray-100 bg-gray-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div
+                class="flex flex-col-reverse gap-3 border-t border-gray-100 bg-gray-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
 
                 <p class="text-xs text-gray-500">
                     Update the information and save your changes.
@@ -45,8 +44,7 @@
                         Cancel
                     </a>
 
-                    <button
-                        type="submit"
+                    <button type="submit"
                         class="rounded-lg bg-gray-900 px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-700 focus:outline-none">
                         Update Vehicle
                     </button>

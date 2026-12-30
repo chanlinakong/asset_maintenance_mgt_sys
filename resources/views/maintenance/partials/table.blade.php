@@ -40,111 +40,97 @@
     <tbody class="divide-y">
 
         @forelse($maintenanceRecords as $maintenance)
+            <tr>
 
-                <tr>
+                <td class="px-6 py-4 font-medium">
+                    {{ $maintenance->vehicle?->vehicle_code ?? 'Vehicle unavailable' }}
+                </td>
 
-                    <td class="px-6 py-4 font-medium">
-                        {{ $maintenance->vehicle->vehicle_code }}
-                    </td>
+                <td class="px-6 py-4">
+                    {{ $maintenance->title }}
+                </td>
+                @php
+                    $maintenanceType = $maintenance->type;
+                @endphp
 
-                    <td class="px-6 py-4">
-                        {{ $maintenance->title }}
-                    </td>
-                    @php
-                        $maintenanceType = $maintenance->type;
-                    @endphp
-
-                    <td class="px-6 py-4">
-                        <span
-                            class="inline-flex rounded-full bg-gray-100 px-3 py-1
+                <td class="px-6 py-4">
+                    <span
+                        class="inline-flex rounded-full bg-gray-100 px-3 py-1
                                                                                                                                                                                                                                                                                                                                            text-xs font-semibold text-gray-700">
-                            {{ str($maintenanceType->value)
-                ->replace('_', ' ')
-                ->title() }}
-                        </span>
-                    </td>
+                        {{ str($maintenanceType->value)->replace('_', ' ')->title() }}
+                    </span>
+                </td>
 
-                    @php
-                        $maintenanceStatus = $maintenance->status;
-                    @endphp
+                @php
+                    $maintenanceStatus = $maintenance->status;
+                @endphp
 
-                    <td class="px-6 py-4">
-                        <span @class([
-                            'inline-flex rounded-full px-3 py-1 text-xs font-semibold',
+                <td class="px-6 py-4">
+                    <span @class([
+                        'inline-flex rounded-full px-3 py-1 text-xs font-semibold',
+                    
+                        'bg-yellow-100 text-yellow-700' => $maintenanceStatus->value === 'pending',
+                    
+                        'bg-blue-100 text-blue-700' => $maintenanceStatus->value === 'in_progress',
+                    
+                        'bg-green-100 text-green-700' => $maintenanceStatus->value === 'completed',
+                    
+                        'bg-red-100 text-red-700' => $maintenanceStatus->value === 'cancelled',
+                    ])>
+                        {{ str($maintenanceStatus->value)->replace('_', ' ')->title() }}
+                    </span>
+                </td>
 
-                            'bg-yellow-100 text-yellow-700' =>
-                                $maintenanceStatus->value === 'pending',
+                <td class="px-6 py-4">
+                    {{ $maintenance->reported_at->format('d M Y H:i') }}
+                </td>
 
-                            'bg-blue-100 text-blue-700' =>
-                                $maintenanceStatus->value === 'in_progress',
+                @php
+                    $partsTotal = $maintenance->maintenanceParts->sum(fn($part) => (float) $part->total_cost);
 
-                            'bg-green-100 text-green-700' =>
-                                $maintenanceStatus->value === 'completed',
+                    $laborCost = (float) ($maintenance->labor_cost ?? 0);
+                    $otherCost = (float) ($maintenance->other_cost ?? 0);
 
-                            'bg-red-100 text-red-700' =>
-                                $maintenanceStatus->value === 'cancelled',
-                        ])>
-                            {{ str($maintenanceStatus->value)
-                ->replace('_', ' ')
-                ->title() }}
-                        </span>
-                    </td>
+                    $totalCost = $partsTotal + $laborCost + $otherCost;
+                @endphp
 
-                    <td class="px-6 py-4">
-                        {{ $maintenance->reported_at
-                ->format('d M Y H:i') }}
-                    </td>
+                <td class="px-6 py-4">
+                    ${{ number_format((float) $totalCost, 2) }}
+                </td>
 
-                    @php
-                        $partsTotal = $maintenance->maintenanceParts->sum(
-                            fn($part) => (float) $part->total_cost
-                        );
+                <td class="px-6 py-4">
+                    <div class="flex justify-end gap-2">
 
-                        $laborCost = (float) ($maintenance->labor_cost ?? 0);
-                        $otherCost = (float) ($maintenance->other_cost ?? 0);
-
-                        $totalCost = $partsTotal + $laborCost + $otherCost;
-                    @endphp
-
-                    <td class="px-6 py-4">
-                        ${{ number_format(
-                (float) $totalCost,
-                2
-            ) }}
-                    </td>
-
-                    <td class="px-6 py-4">
-                        <div class="flex justify-end gap-2">
-
-                            <a href="{{ route('maintenance.show', $maintenance) }}"
-                                class="rounded-lg border px-3 py-1.5 transition-colors
+                        <a href="{{ route('maintenance.show', $maintenance) }}"
+                            class="rounded-lg border px-3 py-1.5 transition-colors
                                                                         hover:border-gray-400 hover:bg-gray-100 hover:text-gray-900
                                                                         focus:outline-none">View
-                            </a>
+                        </a>
 
-                            <a href="{{ route('maintenance.edit', $maintenance) }}" class="rounded-lg border border-blue-500 px-3 py-1.5 text-sm font-medium text-blue-600 transition-colors
+                        <a href="{{ route('maintenance.edit', $maintenance) }}"
+                            class="rounded-lg border border-blue-500 px-3 py-1.5 text-sm font-medium text-blue-600 transition-colors
                                hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700
                                focus:outline-none">
-                                            Edit
-                                        </a>
+                            Edit
+                        </a>
 
-                            @if(auth()->user()->role->value === 'admin')
-                                <form method="POST" action="{{ route('maintenance.destroy', $maintenance) }}"
-                                    onsubmit="return confirm('Are you sure you want to delete this maintenance record?')">
-                                    @csrf
-                                    @method('DELETE')
+                        @if (auth()->user()->role->value === 'admin')
+                            <form method="POST" action="{{ route('maintenance.destroy', $maintenance) }}"
+                                onsubmit="return confirm('Are you sure you want to delete this maintenance record?')">
+                                @csrf
+                                @method('DELETE')
 
-                                    <button type="submit"
-                                        class="rounded-lg border px-3 py-1.5 transition-colors text-red-600 hover:bg-red-50 hover:border-red-300">
-                                        Delete
-                                    </button>
+                                <button type="submit"
+                                    class="rounded-lg border px-3 py-1.5 transition-colors text-red-600 hover:bg-red-50 hover:border-red-300">
+                                    Delete
+                                </button>
 
-                                </form>
-                            @endif
-                        </div>
-                    </td>
+                            </form>
+                        @endif
+                    </div>
+                </td>
 
-                </tr>
+            </tr>
 
         @empty
 
@@ -155,7 +141,6 @@
                 </td>
 
             </tr>
-
         @endforelse
 
     </tbody>

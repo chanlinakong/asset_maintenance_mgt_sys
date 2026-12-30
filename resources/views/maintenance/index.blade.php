@@ -28,12 +28,10 @@
         </div>
 
 
-        @if(session('success'))
-
+        @if (session('success'))
             <div class="rounded-lg bg-green-50 px-4 py-3 text-green-700">
                 {{ session('success') }}
             </div>
-
         @endif
 
         @error('from')
@@ -54,14 +52,16 @@
 
                         {{-- Search --}}
                         <div class="lg:col-span-2">
-                            <input type="search" name="search" value="{{ $search }}" placeholder="Search maintenance..."
+                            <input type="search" name="search" value="{{ $search }}"
+                                placeholder="Search maintenance..."
                                 class="min-w-0 w-full rounded-lg border border-gray-300 px-3 py-2
                                                                focus:border-gray-500 focus:outline-none">
                         </div>
 
                         {{-- Vehicle --}}
                         <div class="lg:col-span-2">
-                            <select name="vehicle_id" class="w-full rounded-lg border border-gray-300 px-3 py-2
+                            <select name="vehicle_id"
+                                class="w-full rounded-lg border border-gray-300 px-3 py-2
                                                                focus:border-gray-500 focus:outline-none">
                                 <option value="">All Vehicles</option>
 
@@ -74,7 +74,8 @@
                         </div>
 
                         {{-- Date Period --}}
-                        <select name="period" id="period" class="w-full rounded-lg border border-gray-300 px-3 py-2
+                        <select name="period" id="period"
+                            class="w-full rounded-lg border border-gray-300 px-3 py-2
                                                                focus:border-gray-500 focus:outline-none">
                             <option value="">All Dates</option>
                             <option value="today" @selected(request('period') === 'today')>Today</option>
@@ -89,7 +90,8 @@
 
 
                         {{-- Maintenance Type --}}
-                        <select name="type" class="w-full rounded-lg border border-gray-300 px-3 py-2
+                        <select name="type"
+                            class="w-full rounded-lg border border-gray-300 px-3 py-2
                                                                focus:border-gray-500 focus:outline-none">
                             <option value="">All Types</option>
 
@@ -101,7 +103,8 @@
                         </select>
 
                         {{-- Status --}}
-                        <select name="status" class="w-full rounded-lg border border-gray-300 px-3 py-2
+                        <select name="status"
+                            class="w-full rounded-lg border border-gray-300 px-3 py-2
                                                                focus:border-gray-500 focus:outline-none">
                             <option value="">All Statuses</option>
 
@@ -124,7 +127,8 @@
                                 </label>
 
                                 <input type="date" name="from" id="from" value="{{ request('from') }}"
-                                    max="{{ request('to') }}" class="w-full rounded-lg border border-gray-300 px-3 py-2
+                                    max="{{ request('to') }}"
+                                    class="w-full rounded-lg border border-gray-300 px-3 py-2
                                                                        focus:border-gray-500 focus:outline-none">
                             </div>
 
@@ -133,7 +137,8 @@
                                     To Date
                                 </label>
 
-                                <input type="date" name="to" id="to" value="{{ request('to') }}" min="{{ request('from') }}"
+                                <input type="date" name="to" id="to" value="{{ request('to') }}"
+                                    min="{{ request('from') }}"
                                     class="w-full rounded-lg border border-gray-300 px-3 py-2
                                                                        focus:border-gray-500 focus:outline-none">
                             </div>
@@ -143,12 +148,14 @@
 
                     {{-- Actions --}}
                     <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
-                        <button type="submit" class="rounded-lg bg-gray-900 px-5 py-2 text-sm font-medium
+                        <button type="submit"
+                            class="rounded-lg bg-gray-900 px-5 py-2 text-sm font-medium
                                                                text-white transition-colors hover:bg-gray-700">
                             Search
                         </button>
 
-                        <a id="maintenance-clear-link" href="{{ route('maintenance.index') }}" class="{{ $search || $status || $type || $vehicleId || request('period') || request('from') || request('to') ? '' : 'hidden' }}
+                        <a id="maintenance-clear-link" href="{{ route('maintenance.index') }}"
+                            class="{{ $search || $status || $type || $vehicleId || request('period') || request('from') || request('to') ? '' : 'hidden' }}
                        rounded-lg border border-gray-300 px-5 py-2 text-sm
                        font-medium text-gray-700 transition-colors
                        hover:border-gray-400 hover:bg-gray-50">
@@ -172,8 +179,7 @@
 @endsection
 
 <script>
-
-    document.addEventListener('DOMContentLoaded', function () {
+    document.addEventListener('DOMContentLoaded', function() {
         const period = document.getElementById('period');
         const dateFields = document.getElementById('custom-date-fields');
         const from = document.getElementById('from');
@@ -199,11 +205,11 @@
 
             period.addEventListener('change', updateDateFields);
 
-            from?.addEventListener('change', function () {
+            from?.addEventListener('change', function() {
                 if (to) to.min = from.value;
             });
 
-            to?.addEventListener('change', function () {
+            to?.addEventListener('change', function() {
                 if (from) from.max = to.value;
             });
 
@@ -254,7 +260,7 @@
         }
 
         // Submit filters without reloading the whole page
-        maintenanceForm.addEventListener('submit', function (event) {
+        maintenanceForm.addEventListener('submit', function(event) {
             event.preventDefault();
 
             const url = new URL(maintenanceForm.action, window.location.origin);
@@ -265,7 +271,7 @@
             refreshMaintenance(url);
         });
 
-        clearLink?.addEventListener('click', function (event) {
+        clearLink?.addEventListener('click', function(event) {
             event.preventDefault();
 
             // Clear filter inputs
@@ -287,7 +293,7 @@
         });
 
         // Handle pagination links only, including AJAX-inserted links
-        maintenanceTableData.addEventListener('click', function (event) {
+        maintenanceTableData.addEventListener('click', function(event) {
             const link = event.target.closest(
                 'nav[role="navigation"] a'
             );
@@ -311,9 +317,8 @@
         });
 
         // Support browser Back and Forward
-        window.addEventListener('popstate', function () {
+        window.addEventListener('popstate', function() {
             refreshMaintenance(window.location.href, false);
         });
     });
-
 </script>

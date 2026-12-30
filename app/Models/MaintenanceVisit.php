@@ -67,4 +67,12 @@ class MaintenanceVisit extends Model
             'maintenance_record_defect_id'
         )->withTimestamps();
     }
+
+    public function inventoryTransactions(): HasMany
+    {
+        return $this->hasMany(
+            InventoryTransaction::class,
+            'maintenance_visit_id'
+        );
+    }
 }

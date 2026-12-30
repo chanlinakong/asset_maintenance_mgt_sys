@@ -7,8 +7,8 @@
 
         <div>
             <!-- <a href="{{ route('parts.index') }}" class="text-sm text-gray-500 hover:text-indigo-600">
-                &larr; Back to Parts
-            </a> -->
+                        &larr; Back to Parts
+                    </a> -->
 
             <h1 class="mt-2 text-2xl font-bold text-gray-900">
                 Add Spare Part

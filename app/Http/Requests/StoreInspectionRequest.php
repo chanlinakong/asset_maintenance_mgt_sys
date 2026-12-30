@@ -4,7 +4,9 @@ namespace App\Http\Requests;
 
 use App\Enums\InspectionSeverity;
 use App\Enums\InspectionType;
-use App\Models\Vehicle;
+use App\Models\Crane;
+use App\Models\Inspection;
+use App\Models\InspectionChecklistResult;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -13,20 +15,54 @@ class StoreInspectionRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can(
-            'create',
-            \App\Models\Inspection::class
-        );
+        return $this->user()?->can('create', Inspection::class) ?? false;
     }
 
     public function rules(): array
     {
+        $assetType = $this->input('asset_type');
+
+        $resultCodes = $assetType === Inspection::ASSET_TYPE_CRANE
+            ? InspectionChecklistResult::CRANE_RESULT_CODES
+            : InspectionChecklistResult::RESULT_CODES;
+
+        $craneType = $this->input('crane_type');
+
         return [
-            'vehicle_id' => [
+            'asset_type' => [
                 'required',
+                Rule::in([
+                    Inspection::ASSET_TYPE_VEHICLE,
+                    Inspection::ASSET_TYPE_CRANE,
+                ]),
+            ],
+
+            'vehicle_id' => [
+                'required_if:asset_type,' . Inspection::ASSET_TYPE_VEHICLE,
+                'prohibited_if:asset_type,' . Inspection::ASSET_TYPE_CRANE,
+                'nullable',
                 'integer',
-                Rule::exists('vehicles', 'id')
-                    ->whereNull('deleted_at'),
+                Rule::exists('vehicles', 'id')->whereNull('deleted_at'),
+            ],
+
+            'crane_id' => [
+                'required_if:asset_type,' . Inspection::ASSET_TYPE_CRANE,
+                'prohibited_if:asset_type,' . Inspection::ASSET_TYPE_VEHICLE,
+                'nullable',
+                'integer',
+                Rule::exists('cranes', 'id')
+                    ->whereNull('deleted_at')
+                    ->when(
+                        in_array($craneType, Crane::CRANE_TYPES, true),
+                        fn($rule) => $rule->where('crane_type', $craneType)
+                    ),
+            ],
+
+            'crane_type' => [
+                'required_if:asset_type,' . Inspection::ASSET_TYPE_CRANE,
+                'prohibited_if:asset_type,' . Inspection::ASSET_TYPE_VEHICLE,
+                'nullable',
+                Rule::in(Crane::CRANE_TYPES),
             ],
 
             'inspection_date' => [
@@ -35,7 +71,9 @@ class StoreInspectionRequest extends FormRequest
             ],
 
             'current_kilometers' => [
-                'required',
+                'required_if:asset_type,' . Inspection::ASSET_TYPE_VEHICLE,
+                'prohibited_if:asset_type,' . Inspection::ASSET_TYPE_CRANE,
+                'nullable',
                 'integer',
                 'min:0',
             ],
@@ -71,7 +109,8 @@ class StoreInspectionRequest extends FormRequest
             'findings.*.defect_type_id' => [
                 'required',
                 'integer',
-                'exists:defect_types,id',
+                Rule::exists('defect_types', 'id')
+                    ->where('is_active', true),
             ],
 
             'findings.*.recurrence_of_defect_id' => [
@@ -91,7 +130,6 @@ class StoreInspectionRequest extends FormRequest
                 'string',
             ],
 
-            // Draft findings may not have completed details yet.
             'findings.*.before_description' => [
                 'nullable',
                 'string',
@@ -117,7 +155,6 @@ class StoreInspectionRequest extends FormRequest
                 'boolean',
             ],
 
-            // Maximum five photographs for each finding.
             'findings.*.photos' => [
                 'nullable',
                 'array',
@@ -130,58 +167,140 @@ class StoreInspectionRequest extends FormRequest
                 'mimes:jpg,jpeg,png,webp',
                 'max:5120',
             ],
+
+            'checklist_results' => [
+                'nullable',
+                'array',
+                'max:500',
+            ],
+
+            'checklist_results.*.defect_type_id' => [
+                'required',
+                'integer',
+                Rule::exists('defect_types', 'id'),
+            ],
+
+            'checklist_results.*.title_snapshot' => [
+                'required',
+                'string',
+                'max:200',
+            ],
+
+            'checklist_results.*.result_code' => [
+                'required_if:submit_for_review,1',
+                'nullable',
+                Rule::in($resultCodes),
+            ],
+
+            // Vehicle checklist responses
+            'checklist_results.*.is_left' => [
+                'sometimes',
+                'boolean',
+            ],
+
+            'checklist_results.*.is_right' => [
+                'sometimes',
+                'boolean',
+            ],
+
+            // Crane checklist responses
+            'checklist_results.*.is_correct' => [
+                'sometimes',
+                'boolean',
+            ],
+
+            'checklist_results.*.is_incorrect' => [
+                'sometimes',
+                'boolean',
+            ],
+
+            'checklist_results.*.note' => [
+                'nullable',
+                'string',
+                'max:2000',
+            ],
         ];
     }
 
     public function after(): array
     {
         return [
-            function (Validator $validator) {
-                $vehicle = Vehicle::query()
-                    ->find($this->input('vehicle_id'));
+            function (Validator $validator): void {
+                $findings = $this->input('findings', []);
 
-                if (
-                    $vehicle
-                    && $vehicle->current_kilometers !== null
-                    && (int) $this->input('current_kilometers')
-                        < (int) $vehicle->current_kilometers
-                ) {
-                    $validator->errors()->add(
-                        'current_kilometers',
-                        'The inspection kilometer reading cannot be lower than the vehicle current kilometers.'
-                    );
+                if (! is_array($findings)) {
+                    return;
                 }
 
-                foreach ($this->input('findings', []) as $index => $finding) {
-                    $source = $finding['defect_source'] ?? null;
+                foreach ($findings as $index => $finding) {
+                    if (! is_array($finding)) {
+                        continue;
+                    }
 
-                    if (
-                        $source === 'existing'
-                        && empty($finding['asset_defect_id'])
-                    ) {
+                    $source = $finding['defect_source'] ?? null;
+                    $assetDefectId = $finding['asset_defect_id'] ?? null;
+                    $recurrenceId = $finding['recurrence_of_defect_id'] ?? null;
+
+                    if ($source === 'existing' && empty($assetDefectId)) {
                         $validator->errors()->add(
                             "findings.{$index}.asset_defect_id",
                             'Please select an existing defect.'
                         );
                     }
 
-                    if (
-                        $source === 'new'
-                        && !empty($finding['asset_defect_id'])
-                    ) {
+                    if ($source === 'existing' && ! empty($recurrenceId)) {
                         $validator->errors()->add(
-                            "findings.{$index}.asset_defect_id",
-                            'A new finding cannot reference an existing defect.'
+                            "findings.{$index}.recurrence_of_defect_id",
+                            'An existing finding cannot also reference a recurrence.'
                         );
                     }
 
                     if (
-                        $source === 'recurrence'
-                        && empty($finding['recurrence_of_defect_id'])
+                        $source === 'new'
+                        && (! empty($assetDefectId) || ! empty($recurrenceId))
                     ) {
+                        $validator->errors()->add(
+                            "findings.{$index}.defect_source",
+                            'A new finding cannot reference an existing or previous defect.'
+                        );
+                    }
+
+                    if ($source === 'recurrence' && empty($recurrenceId)) {
                         $validator->errors()->add(
                             "findings.{$index}.recurrence_of_defect_id",
                             'Please select the previous resolved defect.'
+                        );
+                    }
+
+                    if ($source === 'recurrence' && ! empty($assetDefectId)) {
+                        $validator->errors()->add(
+                            "findings.{$index}.asset_defect_id",
+                            'A recurrence must reference the previous defect, not an existing active defect.'
+                        );
+                    }
+                }
+                $checklistResults = $this->input('checklist_results', []);
+
+                if (! is_array($checklistResults)) {
+                    return;
+                }
+
+                if ($this->input('asset_type') !== Inspection::ASSET_TYPE_CRANE) {
+                    return;
+                }
+
+                foreach ($checklistResults as $index => $result) {
+                    if (! is_array($result)) {
+                        continue;
+                    }
+
+                    if (
+                        ! empty($result['is_correct']) &&
+                        ! empty($result['is_incorrect'])
+                    ) {
+                        $validator->errors()->add(
+                            "checklist_results.{$index}.is_incorrect",
+                            'A checklist item cannot be both Correct and Incorrect.'
                         );
                     }
                 }

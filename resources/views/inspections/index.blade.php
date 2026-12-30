@@ -6,33 +6,42 @@
     <div class="space-y-6">
 
         {{-- Header --}}
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
-                <h1 class="text-2xl font-bold text-gray-900">Inspections</h1>
+                <h1 class="text-2xl font-bold text-gray-900">
+                    Vehicle Inspections
+                </h1>
+
                 <p class="mt-1 text-sm text-gray-500">
                     Manage and track vehicle inspection records.
                 </p>
             </div>
 
             @can('create', App\Models\Inspection::class)
-                <a href="{{ route('inspections.create') }}" class="inline-flex items-center justify-center gap-2 rounded-lg bg-gray-900 px-4 py-2.5
-                                                               text-sm font-medium text-white transition hover:bg-gray-700">
+                <a href="{{ route('inspections.create', [
+                    'asset_type' => 'vehicle',
+                ]) }}"
+                    class="inline-flex items-center justify-center gap-2 rounded-lg
+            bg-gray-900 px-4 py-2.5 text-sm font-medium text-white
+            transition hover:bg-gray-700">
+
                     <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m-7-7h14" />
                     </svg>
-                    New Inspection
+
+                    New Vehicle Inspection
                 </a>
             @endcan
         </div>
 
         {{-- Flash messages --}}
-        @if(session('success'))
+        @if (session('success'))
             <div class="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
                 {{ session('success') }}
             </div>
         @endif
 
-        @if(session('error'))
+        @if (session('error'))
             <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                 {{ session('error') }}
             </div>
@@ -114,72 +123,76 @@
                 ];
             @endphp
 
-            @foreach($summaryCards as $card)
-                    <a href="{{ route('inspections.index', $card['status'] ? ['status' => $card['status']] : []) }}" class="group rounded-xl border border-gray-200 bg-white p-4 shadow-sm
-                   transition-all duration-200 ease-in-out
-                   {{ $cardColors[$card['color']]['hover'] }}
-                   hover:bg-white hover:shadow-md
-                   focus:bg-white focus:outline-none focus-visible:ring-2
-                   focus-visible:ring-offset-2
-                   {{ $cardColors[$card['color']]['focus'] }}">
+            @foreach ($summaryCards as $card)
+                <a href="{{ route('inspections.index', $card['status'] ? ['status' => $card['status']] : []) }}"
+                    class="group rounded-xl border border-gray-200 bg-white p-4 shadow-sm
+                                                                                           transition-all duration-200 ease-in-out
+                                                                                           {{ $cardColors[$card['color']]['hover'] }}
+                                                                                           hover:bg-white hover:shadow-md
+                                                                                           focus:bg-white focus:outline-none focus-visible:ring-2
+                                                                                           focus-visible:ring-offset-2
+                                                                                           {{ $cardColors[$card['color']]['focus'] }}">
 
-                        <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center justify-between gap-3">
 
-                            <p class="text-sm font-medium text-gray-500 transition-colors duration-200
-                                      {{ $cardColors[$card['color']]['label'] }}">
-                                {{ $card['label'] }}
-                            </p>
-
-                            {{-- Icon --}}
-                            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg
-                                                                         {{ $cardColors[$card['color']]['icon'] }}
-                                                                         transition-transform duration-200
-                                                                         group-hover:scale-105">
-
-                                @if($card['icon'] === 'clipboard')
-                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                        <path stroke-linecap="round" stroke-linejoin="round"
-                                            d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2" />
-                                        <path stroke-linecap="round" stroke-linejoin="round"
-                                            d="M9 5a2 2 0 012-2h2a2 2 0 012 2v2H9V5zM9 12h6m-6 4h6" />
-                                    </svg>
-
-                                @elseif($card['icon'] === 'clock')
-                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                        <circle cx="12" cy="12" r="9" />
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2" />
-                                    </svg>
-
-                                @elseif($card['icon'] === 'wrench')
-                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                        <path stroke-linecap="round" stroke-linejoin="round"
-                                            d="M14.7 6.3a5 5 0 00-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 006.4-6.4l-3 3-3-3 3-3z" />
-                                    </svg>
-
-                                @elseif($card['icon'] === 'rotate')
-                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M20 7v5h-5M4 17v-5h5" />
-                                        <path stroke-linecap="round" stroke-linejoin="round"
-                                            d="M5.6 9a7 7 0 0111.6-2L20 12M4 12l2.8 5a7 7 0 0011.6-2" />
-                                    </svg>
-
-                                @else
-                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                        <path stroke-linecap="round" stroke-linejoin="round"
-                                            d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M14 2v6h6M8 13h8M8 17h8" />
-                                    </svg>
-                                @endif
-
-                            </span>
-                        </div>
-
-                        {{-- Value --}}
-                        <p class="mt-3 text-2xl font-bold tracking-tight text-gray-900">
-                            {{ number_format($card['value']) }}
+                        <p
+                            class="text-sm font-medium text-gray-500 transition-colors duration-200
+                                                                                                              {{ $cardColors[$card['color']]['label'] }}">
+                            {{ $card['label'] }}
                         </p>
 
-                    </a>
+                        {{-- Icon --}}
+                        <span
+                            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg
+                                                                                                                                                 {{ $cardColors[$card['color']]['icon'] }}
+                                                                                                                                                 transition-transform duration-200
+                                                                                                                                                 group-hover:scale-105">
+
+                            @if ($card['icon'] === 'clipboard')
+                                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                    stroke-width="1.8">
+                                    <path stroke-linecap="round" stroke-linejoin="round"
+                                        d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2" />
+                                    <path stroke-linecap="round" stroke-linejoin="round"
+                                        d="M9 5a2 2 0 012-2h2a2 2 0 012 2v2H9V5zM9 12h6m-6 4h6" />
+                                </svg>
+                            @elseif($card['icon'] === 'clock')
+                                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                    stroke-width="1.8">
+                                    <circle cx="12" cy="12" r="9" />
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2" />
+                                </svg>
+                            @elseif($card['icon'] === 'wrench')
+                                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                    stroke-width="1.8">
+                                    <path stroke-linecap="round" stroke-linejoin="round"
+                                        d="M14.7 6.3a5 5 0 00-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 006.4-6.4l-3 3-3-3 3-3z" />
+                                </svg>
+                            @elseif($card['icon'] === 'rotate')
+                                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                    stroke-width="1.8">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M20 7v5h-5M4 17v-5h5" />
+                                    <path stroke-linecap="round" stroke-linejoin="round"
+                                        d="M5.6 9a7 7 0 0111.6-2L20 12M4 12l2.8 5a7 7 0 0011.6-2" />
+                                </svg>
+                            @else
+                                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                    stroke-width="1.8">
+                                    <path stroke-linecap="round" stroke-linejoin="round"
+                                        d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M14 2v6h6M8 13h8M8 17h8" />
+                                </svg>
+                            @endif
+
+                        </span>
+                    </div>
+
+                    {{-- Value --}}
+                    <p class="mt-3 text-2xl font-bold tracking-tight text-gray-900">
+                        {{ number_format($card['value']) }}
+                    </p>
+
+                </a>
             @endforeach
 
         </div>
@@ -193,57 +206,54 @@
 
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 
+                        {{-- Search --}}
                         <div class="lg:col-span-2">
                             <input type="search" name="search" value="{{ $filters['search'] }}"
-                                placeholder="Search inspection no., vehicle code, name..."
+                                placeholder="Search inspection no., vehicle, or vehicle code..."
                                 class="w-full rounded-lg border border-gray-300 px-3 py-2
-                                                       focus:border-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-500">
+                            focus:border-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-500">
                         </div>
 
-                        <select name="status"
-                            class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">
+                        {{-- Status --}}
+                        <select name="status" class="w-full rounded-lg border border-gray-300 px-3 py-2">
                             <option value="">All Statuses</option>
-                            @foreach($statuses as $inspectionStatus)
-                                <option value="{{ $inspectionStatus->value }}"
-                                    @selected($filters['status'] === $inspectionStatus->value)>
+
+                            @foreach ($statuses as $inspectionStatus)
+                                <option value="{{ $inspectionStatus->value }}" @selected($filters['status'] === $inspectionStatus->value)>
                                     {{ $inspectionStatus->label() }}
                                 </option>
                             @endforeach
                         </select>
 
-                        <select name="inspection_type"
-                            class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">
-                            <option value="">All Inspection Types</option>
-                            @foreach($inspectionTypes as $inspectionType)
-                                <option value="{{ $inspectionType->value }}"
-                                    @selected($filters['inspectionType'] === $inspectionType->value)>
-                                    {{ $inspectionType->label() }}
-                                </option>
-                            @endforeach
-                        </select>
+                        {{-- Asset Type --}}
+                        <input type="hidden" name="asset_type" value="vehicle">
 
+                        {{-- From Date --}}
                         <div>
                             <label for="inspection-from" class="mb-1 block text-xs font-medium text-gray-600">
                                 From Date
                             </label>
+
                             <input type="date" id="inspection-from" name="from" value="{{ $filters['from'] }}"
-                                max="{{ $filters['to'] }}"
-                                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">
+                                max="{{ $filters['to'] }}" class="w-full rounded-lg border border-gray-300 px-3 py-2">
                         </div>
 
+                        {{-- To Date --}}
                         <div>
                             <label for="inspection-to" class="mb-1 block text-xs font-medium text-gray-600">
                                 To Date
                             </label>
+
                             <input type="date" id="inspection-to" name="to" value="{{ $filters['to'] }}"
-                                min="{{ $filters['from'] }}"
-                                class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">
+                                min="{{ $filters['from'] }}" class="w-full rounded-lg border border-gray-300 px-3 py-2">
                         </div>
 
-                        <select name="inspector_id"
-                            class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">
+                        {{-- Inspector --}}
+                        <select name="inspector_id" class="w-full rounded-lg border border-gray-300 px-3 py-2">
+
                             <option value="">All Inspectors</option>
-                            @foreach($inspectors as $inspector)
+
+                            @foreach ($inspectors as $inspector)
                                 <option value="{{ $inspector->id }}" @selected((string) $filters['inspectorId'] === (string) $inspector->id)>
                                     {{ $inspector->name }}
                                 </option>
@@ -260,7 +270,7 @@
 
                         <a id="inspection-clear-link" href="{{ route('inspections.index') }}"
                             class="{{ collect($filters)->filter(fn($value) => filled($value))->isNotEmpty() ? '' : 'hidden' }}
-                                                   rounded-lg border border-gray-300 px-5 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50">
+                                                                                       rounded-lg border border-gray-300 px-5 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50">
                             Clear
                         </a>
                     </div>
@@ -281,6 +291,13 @@
             const form = document.getElementById('inspection-filter-form');
             const results = document.getElementById('inspection-table-data');
             const clearLink = document.getElementById('inspection-clear-link');
+            const hasFilters = [
+                'search',
+                'status',
+                'from',
+                'to',
+                'inspector_id'
+            ].some(key => (params.get(key) || '').trim() !== '');
 
             if (!form || !results) return;
 

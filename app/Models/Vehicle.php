@@ -6,6 +6,7 @@ use App\Enums\VehicleStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use App\Enums\MaintenanceStatus;
 
@@ -24,6 +25,9 @@ class Vehicle extends Model
         'purchase_date',
         'notes',
         'current_kilometers',
+        'customer_id',
+        'driver_name',
+        'driver_phone',
     ];
 
     protected function casts(): array
@@ -84,5 +88,20 @@ class Vehicle extends Model
     public function inspections(): HasMany
     {
         return $this->hasMany(Inspection::class);
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function afterInspections(): HasMany
+    {
+        return $this->hasMany(AfterInspection::class);
+    }
+
+    public function scheduleReplacements(): HasMany
+    {
+        return $this->hasMany(ScheduleReplacement::class);
     }
 }

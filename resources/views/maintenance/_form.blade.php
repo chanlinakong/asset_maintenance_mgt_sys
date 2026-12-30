@@ -3,324 +3,298 @@
 
     $isEdit = $maintenance !== null;
 
-    $selectedVehicleId = old(
-        'vehicle_id',
-        $maintenance?->vehicle_id ?? request('vehicle_id')
-    );
+    $selectedVehicleId = old('vehicle_id', $maintenance?->vehicle_id ?? request('vehicle_id'));
 
-    $selectedType = old(
-        'type',
-        $maintenance?->type?->value
-    );
+    $selectedType = old('type', $maintenance?->type?->value);
 
+    $selectedStatus = old('status', $maintenance?->status?->value ?? 'pending');
 
-    $selectedStatus = old(
-        'status',
-        $maintenance?->status?->value ?? 'pending'
-    );
+    $selectedScheduleId = old('maintenance_schedule_id', $maintenance?->maintenance_schedule_id);
 
-    $selectedScheduleId = old(
-        'maintenance_schedule_id',
-        $maintenance?->maintenance_schedule_id
-    );
+    $selectedServiceKilometers = old('service_kilometers', $maintenance?->service_kilometers);
 
-    $selectedServiceKilometers = old(
-        'service_kilometers',
-        $maintenance?->service_kilometers
-    );
+    $selectedLaborCost = old('labor_cost', $maintenance?->labor_cost ?? 0);
 
-    $selectedLaborCost = old(
-        'labor_cost',
-        $maintenance?->labor_cost ?? 0
-    );
-
-    $selectedOtherCost = old(
-        'other_cost',
-        $maintenance?->other_cost ?? 0
-    );
+    $selectedOtherCost = old('other_cost', $maintenance?->other_cost ?? 0);
 @endphp
 
 
 <div x-data="{
-        vehicleId: @js($selectedVehicleId),
+    vehicleId: @js($selectedVehicleId),
 
-        type: @js($selectedType),
+    type: @js($selectedType),
 
-        status: @js($selectedStatus),
+    status: @js($selectedStatus),
 
-        defects: [],
-        selectedDefectTypeId: @js(
-            old('selected_defect_type_id', old('new_defects.0.defect_type_id', ''))
-        ),
+    defects: [],
+    selectedDefectTypeId: @js(old('selected_defect_type_id', old('new_defects.0.defect_type_id', ''))),
 
-        selectedDefectIds: @js(
-            array_map('strval', old('defect_ids', []))
-        ),
-        loadingDefects: false,
+    selectedDefectIds: @js(array_map('strval', old('defect_ids', []))),
+    loadingDefects: false,
 
-        newDefects: @js(old('new_defects', [])),
+    newDefects: @js(old('new_defects', [])),
 
-        newDefectModalOpen: false,
+    newDefectModalOpen: false,
 
-        newDefectCounter: 0,
+    newDefectCounter: 0,
 
-        newDefectDraft: {
-            defect_type_id: '',
-            title: '',
-            description: ''
-        },
+    newDefectDraft: {
+        defect_type_id: '',
+        title: '',
+        description: ''
+    },
 
-        newDefectErrors: {},
+    newDefectErrors: {},
 
-        defectTypes: @js(
-            ($defectTypes ?? collect())->map(fn($type) => [
+    defectTypes: @js(
+    ($defectTypes ?? collect())
+        ->map(
+            fn($type) => [
                 'id' => $type->id,
                 'name' => $type->name,
-            ])->values()
-        ),
+            ],
+        )
+        ->values(),
+),
 
-        async loadDefects() {
-            if (!this.vehicleId) {
-                this.defects = [];
-                this.selectedDefectIds = [];
-                return;
-            }
+    async loadDefects() {
+        if (!this.vehicleId) {
+            this.defects = [];
+            this.selectedDefectIds = [];
+            return;
+        }
 
-            this.loadingDefects = true;
+        this.loadingDefects = true;
 
-            try {
-                const response = await fetch(
-                    `/vehicles/${this.vehicleId}/available-defects`,
-                    {
-                        headers: {
-                            'Accept': 'application/json',
-                        }
+        try {
+            const response = await fetch(
+                `/vehicles/${this.vehicleId}/available-defects`, {
+                    headers: {
+                        'Accept': 'application/json',
                     }
-                );
-
-                if (!response.ok) {
-                    throw new Error('Failed to load vehicle defects.');
                 }
+            );
 
-                this.defects = await response.json();
-
-                // Select the first defect type automatically when available.
-                if (
-                    !this.selectedDefectTypeId &&
-                    this.defects.length > 0
-                ) {
-                    this.selectedDefectTypeId = String(this.defects[0].defect_type_id);
-                }
-
-            } catch (error) {
-                console.error(error);
-                this.defects = [];
-
-                alert('Unable to load defects for this vehicle.');
-
-            } finally {
-                this.loadingDefects = false;
-            }
-        },
-
-       addNewDefect() {
-            this.newDefectDraft = {
-                defect_type_id: this.selectedDefectTypeId || '',
-                title: '',
-                description: ''
-            };
-
-            this.newDefectErrors = {};
-            this.newDefectModalOpen = true;
-        },
-
-        saveNewDefect() {
-            this.newDefectErrors = {};
-
-            const typeId = String(this.newDefectDraft.defect_type_id || '');
-            const title = this.newDefectDraft.title.trim();
-
-            if (!typeId) {
-                this.newDefectErrors.defect_type_id = 'Please select a defect type.';
+            if (!response.ok) {
+                throw new Error('Failed to load vehicle defects.');
             }
 
-            if (!title) {
-                this.newDefectErrors.title = 'Please enter a defect title.';
+            this.defects = await response.json();
+
+            // Select the first defect type automatically when available.
+            if (
+                !this.selectedDefectTypeId &&
+                this.defects.length > 0
+            ) {
+                this.selectedDefectTypeId = String(this.defects[0].defect_type_id);
             }
 
-            if (Object.keys(this.newDefectErrors).length > 0) {
-                return;
-            }
+        } catch (error) {
+            console.error(error);
+            this.defects = [];
 
-            this.newDefects.push({
-                client_id: ++this.newDefectCounter,
-                defect_type_id: typeId,
-                title: title,
-                description: this.newDefectDraft.description.trim()
-            });
+            alert('Unable to load defects for this vehicle.');
 
-            this.selectedDefectTypeId = typeId;
+        } finally {
+            this.loadingDefects = false;
+        }
+    },
 
-            this.newDefectModalOpen = false;
-            this.newDefectErrors = {};
-        },
+    addNewDefect() {
+        this.newDefectDraft = {
+            defect_type_id: this.selectedDefectTypeId || '',
+            title: '',
+            description: ''
+        };
 
-        filteredDefects() {
-            if (!this.selectedDefectTypeId) {
-                return [];
-            }
+        this.newDefectErrors = {};
+        this.newDefectModalOpen = true;
+    },
 
-            return this.defects.filter(defect =>
+    saveNewDefect() {
+        this.newDefectErrors = {};
+
+        const typeId = String(this.newDefectDraft.defect_type_id || '');
+        const title = this.newDefectDraft.title.trim();
+
+        if (!typeId) {
+            this.newDefectErrors.defect_type_id = 'Please select a defect type.';
+        }
+
+        if (!title) {
+            this.newDefectErrors.title = 'Please enter a defect title.';
+        }
+
+        if (Object.keys(this.newDefectErrors).length > 0) {
+            return;
+        }
+
+        this.newDefects.push({
+            client_id: ++this.newDefectCounter,
+            defect_type_id: typeId,
+            title: title,
+            description: this.newDefectDraft.description.trim()
+        });
+
+        this.selectedDefectTypeId = typeId;
+
+        this.newDefectModalOpen = false;
+        this.newDefectErrors = {};
+    },
+
+    filteredDefects() {
+        if (!this.selectedDefectTypeId) {
+            return [];
+        }
+
+        return this.defects.filter(defect =>
+            String(defect.defect_type_id) === String(this.selectedDefectTypeId)
+        );
+    },
+
+    filteredNewDefects() {
+        if (!this.selectedDefectTypeId) {
+            return [];
+        }
+
+        return this.newDefects
+            .map((defect, index) => ({ ...defect, index }))
+            .filter(defect =>
                 String(defect.defect_type_id) === String(this.selectedDefectTypeId)
             );
-        },
+    },
 
-        filteredNewDefects() {
-            if (!this.selectedDefectTypeId) {
-                return [];
+    get selectedDefectCount() {
+        return this.selectedDefectIds.length + this.newDefects.length;
+    },
+
+    removeNewDefect(index) {
+        this.newDefects.splice(index, 1);
+    },
+
+    selectedScheduleId: @js($selectedScheduleId),
+
+    schedules: @js($schedules ?? []),
+
+    loadingSchedules: false,
+
+    async loadSchedules() {
+
+        /*
+        |--------------------------------------------------------------------------
+        | No vehicle selected
+        |--------------------------------------------------------------------------
+        */
+
+        if (!this.vehicleId) {
+            this.schedules = [];
+            this.selectedScheduleId = '';
+            return;
+        }
+
+
+        this.loadingSchedules = true;
+
+
+        try {
+
+            const response = await fetch(
+                `/vehicles/${this.vehicleId}/maintenance-schedules`, {
+                    headers: {
+                        'Accept': 'application/json',
+                    }
+                }
+            );
+
+
+            if (!response.ok) {
+                throw new Error(
+                    'Failed to load maintenance schedules.'
+                );
             }
 
-            return this.newDefects
-                .map((defect, index) => ({ ...defect, index }))
-                .filter(defect =>
-                    String(defect.defect_type_id) === String(this.selectedDefectTypeId)
-                );
-        },
 
-        get selectedDefectCount() {
-            return this.selectedDefectIds.length + this.newDefects.length;
-        },
+            this.schedules = await response.json();
 
-        removeNewDefect(index) {
-            this.newDefects.splice(index, 1);
-        },
-
-        selectedScheduleId: @js($selectedScheduleId),
-
-        schedules: @js($schedules ?? []),
-
-        loadingSchedules: false,
-
-        async loadSchedules() {
 
             /*
             |--------------------------------------------------------------------------
-            | No vehicle selected
+            | Make sure currently selected schedule still belongs
+            | to the selected vehicle.
             |--------------------------------------------------------------------------
             */
 
-            if (!this.vehicleId) {
-                this.schedules = [];
+            const scheduleExists = this.schedules.some(
+                schedule =>
+                String(schedule.id) ===
+                String(this.selectedScheduleId)
+            );
+
+
+            if (!scheduleExists) {
                 this.selectedScheduleId = '';
-                return;
             }
 
+        } catch (error) {
 
-            this.loadingSchedules = true;
+            console.error(error);
 
+            this.schedules = [];
 
-            try {
-
-                const response = await fetch(
-                    `/vehicles/${this.vehicleId}/maintenance-schedules`,
-                    {
-                        headers: {
-                            'Accept': 'application/json',
-                        }
-                    }
-                );
-
-
-                if (!response.ok) {
-                    throw new Error(
-                        'Failed to load maintenance schedules.'
-                    );
-                }
-
-
-                this.schedules = await response.json();
-
-
-                /*
-                |--------------------------------------------------------------------------
-                | Make sure currently selected schedule still belongs
-                | to the selected vehicle.
-                |--------------------------------------------------------------------------
-                */
-
-                const scheduleExists = this.schedules.some(
-                    schedule =>
-                        String(schedule.id)
-                        === String(this.selectedScheduleId)
-                );
-
-
-                if (!scheduleExists) {
-                    this.selectedScheduleId = '';
-                }
-
-            } catch (error) {
-
-                console.error(error);
-
-                this.schedules = [];
-
-                this.selectedScheduleId = '';
-
-            } finally {
-
-                this.loadingSchedules = false;
-
-            }
-        },
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | Vehicle changed
-        |--------------------------------------------------------------------------
-        */
-
-        async vehicleChanged() {
-            this.selectedDefectTypeId = '';
             this.selectedScheduleId = '';
 
-            // Defects from the previous vehicle must not remain selected.
-            this.defects = [];
+        } finally {
+
+            this.loadingSchedules = false;
+
+        }
+    },
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Vehicle changed
+    |--------------------------------------------------------------------------
+    */
+
+    async vehicleChanged() {
+        this.selectedDefectTypeId = '';
+        this.selectedScheduleId = '';
+
+        // Defects from the previous vehicle must not remain selected.
+        this.defects = [];
+        this.selectedDefectIds = [];
+        this.newDefects = [];
+
+        await Promise.all([
+            this.loadSchedules(),
+            this.loadDefects(),
+        ]);
+    },
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Type changed
+    |--------------------------------------------------------------------------
+    */
+
+    typeChanged() {
+
+        if (this.type !== 'preventive') {
+            this.selectedScheduleId = '';
+        }
+
+        if (this.type === 'preventive') {
             this.selectedDefectIds = [];
             this.newDefects = [];
-
-            await Promise.all([
-                this.loadSchedules(),
-                this.loadDefects(),
-            ]);
-        },
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | Type changed
-        |--------------------------------------------------------------------------
-        */
-
-        typeChanged() {
-
-            if (this.type !== 'preventive') {
-                this.selectedScheduleId = '';
-            }
-
-            if (this.type === 'preventive') {
-                this.selectedDefectIds = [];
-                this.newDefects = [];
-            }
         }
+    }
 
-    }" x-init="
-        if (vehicleId) {
-            loadSchedules();
-            loadDefects();
-        }
-    ">
+}" x-init="if (vehicleId) {
+    loadSchedules();
+    loadDefects();
+}">
 
     {{-- MAIN FORM GRID --}}
 
@@ -370,7 +344,7 @@
                 required>
                 <option value="">Select vehicle</option>
 
-                @foreach($vehicles as $vehicle)
+                @foreach ($vehicles as $vehicle)
                     <option value="{{ $vehicle->id }}">
                         {{ $vehicle->vehicle_code }} — {{ $vehicle->name }}
                     </option>
@@ -393,7 +367,7 @@
                 required>
                 <option value="">Select maintenance type</option>
 
-                @foreach(\App\Enums\MaintenanceType::cases() as $maintenanceType)
+                @foreach (\App\Enums\MaintenanceType::cases() as $maintenanceType)
                     <option value="{{ $maintenanceType->value }}">
                         {{ str($maintenanceType->value)->replace('_', ' ')->title() }}
                     </option>
@@ -406,7 +380,7 @@
         </div>
 
 
-        @unless($isEdit)
+        @unless ($isEdit)
             <div x-show="type === 'corrective' || type === 'inspection'" x-cloak class="col-span-full space-y-5">
                 <div class="col-span-full space-y-5">
                     {{-- VEHICLE DEFECTS --}}
@@ -449,10 +423,11 @@
                         <div x-show="vehicleId && loadingDefects"
                             class="flex items-center justify-center gap-3 py-8 text-sm text-gray-500">
 
-                            <svg class="h-5 w-5 animate-spin text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none"
-                                viewBox="0 0 24 24">
+                            <svg class="h-5 w-5 animate-spin text-blue-600" xmlns="http://www.w3.org/2000/svg"
+                                fill="none" viewBox="0 0 24 24">
 
-                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
+                                    stroke-width="4" />
 
                                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
                             </svg>
@@ -473,7 +448,8 @@
                                         Filter by Defect Type
                                     </label>
 
-                                    <select id="selected_defect_type_id" x-model="selectedDefectTypeId" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700
+                                    <select id="selected_defect_type_id" x-model="selectedDefectTypeId"
+                                        class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700
                                focus:border-gray-500 focus:outline-none">
                                         <option value="">All defect types</option>
 
@@ -486,7 +462,8 @@
                                 </div>
 
                                 {{-- Register Defect --}}
-                                <button type="button" @click="addNewDefect()" :disabled="!vehicleId" class="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg
+                                <button type="button" @click="addNewDefect()" :disabled="!vehicleId"
+                                    class="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg
                            bg-gray-900 px-4 py-2 text-sm font-medium text-white
                            transition-colors hover:bg-gray-800
                            disabled:cursor-not-allowed disabled:opacity-50">
@@ -526,7 +503,8 @@
                                             <label class="flex cursor-pointer items-start gap-3">
 
                                                 <input type="checkbox" :value="String(defect.id)"
-                                                    x-model="selectedDefectIds" class="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300
+                                                    x-model="selectedDefectIds"
+                                                    class="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300
                                text-blue-600 focus:ring-blue-500">
 
                                                 <div class="min-w-0 flex-1">
@@ -571,11 +549,12 @@
                                                     </p>
 
                                                     {{-- Compact unresolved warning --}}
-                                                    <div x-show="defect.has_unresolved_occurrence" class="mt-2 inline-flex items-center gap-1 rounded-full
+                                                    <div x-show="defect.has_unresolved_occurrence"
+                                                        class="mt-2 inline-flex items-center gap-1 rounded-full
                                    bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">
 
-                                                        <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor"
-                                                            viewBox="0 0 24 24">
+                                                        <svg class="h-3.5 w-3.5 shrink-0" fill="none"
+                                                            stroke="currentColor" viewBox="0 0 24 24">
                                                             <path stroke-linecap="round" stroke-linejoin="round"
                                                                 stroke-width="2"
                                                                 d="M12 9v3m0 4h.01M10.3 3.9 2.7 17.1A2 2 0 0 0 4.4 20h15.2a2 2 0 0 0 1.7-2.9L13.7 3.9a2 2 0 0 0-3.4 0Z" />
@@ -594,7 +573,8 @@
 
                                             <div class="flex items-start gap-3">
 
-                                                <input type="checkbox" checked disabled class="mt-0.5 h-4 w-4 shrink-0 rounded border-blue-300
+                                                <input type="checkbox" checked disabled
+                                                    class="mt-0.5 h-4 w-4 shrink-0 rounded border-blue-300
                                bg-blue-100 text-blue-600">
 
                                                 <div class="min-w-0 flex-1">
@@ -605,7 +585,8 @@
                                                             x-text="defect.title">
                                                         </p>
 
-                                                        <span class="rounded-full bg-blue-100 px-2 py-0.5
+                                                        <span
+                                                            class="rounded-full bg-blue-100 px-2 py-0.5
                                          text-xs font-medium text-blue-700">
                                                             New
                                                         </span>
@@ -740,8 +721,7 @@
                                         <span class="font-normal text-gray-400">(Optional)</span>
                                     </label>
 
-                                    <textarea x-model="newDefectDraft.description" rows="3"
-                                        placeholder="Describe the problem..."
+                                    <textarea x-model="newDefectDraft.description" rows="3" placeholder="Describe the problem..."
                                         class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-500"></textarea>
                                 </div>
 
@@ -775,8 +755,8 @@
                 Maintenance Title
             </label>
 
-            <input type="text" name="title" id="title" value="{{ old('title', $maintenance?->title ?? '') }}"
-                placeholder="e.g. Engine Repair"
+            <input type="text" name="title" id="title"
+                value="{{ old('title', $maintenance?->title ?? '') }}" placeholder="e.g. Engine Repair"
                 class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
                 required>
 
@@ -854,7 +834,7 @@
         </div>
 
         {{-- STATUS --}}
-        @if($isEdit)
+        @if ($isEdit)
             <div>
                 <label for="status" class="block text-sm font-medium text-gray-700">
                     Status
@@ -863,7 +843,7 @@
                 <select name="status" id="status" x-model="status"
                     class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
                     required>
-                    @foreach($statuses as $statusOption)
+                    @foreach ($statuses as $statusOption)
                         <option value="{{ $statusOption->value }}">
                             {{ str($statusOption->value)->replace('_', ' ')->title() }}
                         </option>
@@ -884,12 +864,12 @@
                 Reported At
             </label>
 
-            <input type="datetime-local" name="reported_at" id="reported_at" value="{{ old(
-    'reported_at',
-    $maintenance?->reported_at
-    ? $maintenance->reported_at->format('Y-m-d\TH:i')
-    : now()->format('Y-m-d\TH:i')
-) }}" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
+            <input type="datetime-local" name="reported_at" id="reported_at"
+                value="{{ old(
+                    'reported_at',
+                    $maintenance?->reported_at ? $maintenance->reported_at->format('Y-m-d\TH:i') : now()->format('Y-m-d\TH:i'),
+                ) }}"
+                class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
                 required>
 
             @error('reported_at')
@@ -920,12 +900,9 @@
                     Started At
                 </label>
 
-                <input type="datetime-local" name="started_at" id="started_at" value="{{ old(
-    'started_at',
-    $maintenance?->started_at
-    ? $maintenance->started_at->format('Y-m-d\TH:i')
-    : ''
-) }}" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">
+                <input type="datetime-local" name="started_at" id="started_at"
+                    value="{{ old('started_at', $maintenance?->started_at ? $maintenance->started_at->format('Y-m-d\TH:i') : '') }}"
+                    class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">
 
                 @error('started_at')
                     <p class="mt-1 text-sm text-red-600">
@@ -942,12 +919,9 @@
                     Completed At
                 </label>
 
-                <input type="datetime-local" name="completed_at" id="completed_at" value="{{ old(
-    'completed_at',
-    $maintenance?->completed_at
-    ? $maintenance->completed_at->format('Y-m-d\TH:i')
-    : ''
-) }}" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">
+                <input type="datetime-local" name="completed_at" id="completed_at"
+                    value="{{ old('completed_at', $maintenance?->completed_at ? $maintenance->completed_at->format('Y-m-d\TH:i') : '') }}"
+                    class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">
 
                 @error('completed_at')
                     <p class="mt-1 text-sm text-red-600">
@@ -961,7 +935,7 @@
 
     {{-- COST --}}
 
-    @if($isEdit)
+    @if ($isEdit)
         <div class="mt-6 rounded-xl border border-gray-200 bg-gray-50 p-5">
 
             <h3 class="text-base font-semibold text-gray-900">
@@ -985,18 +959,16 @@
                         Labor Cost
                     </label>
 
-                    <input type="number" name="labor_cost" id="labor_cost" value="{{ $selectedLaborCost }}" min="0"
-                        step="0.01"
+                    <input type="number" name="labor_cost" id="labor_cost" value="{{ $selectedLaborCost }}"
+                        min="0" step="0.01"
                         class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
                         placeholder="0.00">
 
 
                     @error('labor_cost')
-
                         <p class="mt-1 text-sm text-red-600">
                             {{ $message }}
                         </p>
-
                     @enderror
 
                 </div>
@@ -1010,18 +982,16 @@
                         Other Cost
                     </label>
 
-                    <input type="number" name="other_cost" id="other_cost" value="{{ $selectedOtherCost }}" min="0"
-                        step="0.01"
+                    <input type="number" name="other_cost" id="other_cost" value="{{ $selectedOtherCost }}"
+                        min="0" step="0.01"
                         class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none"
                         placeholder="0.00">
 
 
                     @error('other_cost')
-
                         <p class="mt-1 text-sm text-red-600">
                             {{ $message }}
                         </p>
-
                     @enderror
 
                 </div>
@@ -1056,19 +1026,14 @@
         </label>
 
         <textarea name="description" id="description" rows="4" placeholder="Describe the maintenance work..."
-            class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">{{ old(
-    'description',
-    $maintenance?->description ?? ''
-) }}
+            class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">{{ old('description', $maintenance?->description ?? '') }}
         </textarea>
 
 
         @error('description')
-
             <p class="mt-1 text-sm text-red-600">
                 {{ $message }}
             </p>
-
         @enderror
 
     </div>
@@ -1083,19 +1048,14 @@
         </label>
 
         <textarea name="notes" id="notes" rows="4" placeholder="Additional notes..."
-            class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">{{ old(
-    'notes',
-    $maintenance?->notes ?? ''
-) }}
+            class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-gray-500 focus:outline-none">{{ old('notes', $maintenance?->notes ?? '') }}
         </textarea>
 
 
         @error('notes')
-
             <p class="mt-1 text-sm text-red-600">
                 {{ $message }}
             </p>
-
         @enderror
 
     </div>

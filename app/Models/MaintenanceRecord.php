@@ -16,6 +16,7 @@ class MaintenanceRecord extends Model
 
     protected $fillable = [
         'vehicle_id',
+        'crane_id',
         'title',
         'description',
         'type',
@@ -32,6 +33,7 @@ class MaintenanceRecord extends Model
         'labor_cost',
         'other_cost',
         'source_inspection_id',
+        'customer_id',
     ];
 
     protected function casts(): array
@@ -45,6 +47,10 @@ class MaintenanceRecord extends Model
             'completed_at' => 'datetime',
 
             'cost' => 'decimal:2',
+            'parts_cost' => 'decimal:2',
+            'labor_cost' => 'decimal:2',
+            'other_cost' => 'decimal:2',
+            'service_kilometers' => 'integer',
         ];
     }
 
@@ -99,5 +105,15 @@ class MaintenanceRecord extends Model
             Inspection::class,
             'source_inspection_id'
         );
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function crane(): BelongsTo
+    {
+        return $this->belongsTo(Crane::class);
     }
 }

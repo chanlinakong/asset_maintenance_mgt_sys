@@ -27,7 +27,7 @@
         </div>
 
         {{-- Flash Messages --}}
-        @if(session('success'))
+        @if (session('success'))
             <div class="rounded-lg bg-green-50 px-4 py-3 text-green-700">
                 {{ session('success') }}
             </div>
@@ -43,23 +43,17 @@
             {{-- Search and Filters --}}
             <div class="p-4 sm:p-6">
 
-                <form method="GET"
-                    action="{{ route('parts.index') }}"
-                    id="parts-filter-form">
+                <form method="GET" action="{{ route('parts.index') }}" id="parts-filter-form">
 
                     <div class="flex flex-col justify-end gap-3 sm:flex-row sm:items-center">
 
-                        <input
-                            type="search"
-                            name="search"
-                            value="{{ $search }}"
-                            placeholder="Search by code, name, category..."
+                        <input type="search" name="search" value="{{ $search }}"
+                            placeholder="Search by code, name, barcode, category or type..."
                             class="w-full rounded-lg border border-gray-300 px-4 py-2
                                    focus:border-gray-500 focus:outline-none
                                    sm:max-w-md">
 
-                        <select name="status"
-                            class="rounded-lg border border-gray-300 px-4 py-2">
+                        <select name="status" class="rounded-lg border border-gray-300 px-4 py-2">
 
                             <option value="">All Statuses</option>
 
@@ -73,13 +67,11 @@
 
                         </select>
 
-                        <button type="submit"
-                            class="rounded-lg bg-gray-900 px-5 py-2 text-white hover:bg-gray-800">
+                        <button type="submit" class="rounded-lg bg-gray-900 px-5 py-2 text-white hover:bg-gray-800">
                             Search
                         </button>
 
-                        <a id="parts-clear-link"
-                            href="{{ route('parts.index') }}"
+                        <a id="parts-clear-link" href="{{ route('parts.index') }}"
                             class="{{ $search || $status ? '' : 'hidden' }}
                                    rounded-lg border border-gray-300 px-5 py-2
                                    text-center hover:bg-gray-50">
@@ -107,7 +99,6 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', () => {
-
         const form = document.getElementById('parts-filter-form');
         const results = document.getElementById('parts-results');
         const clearLink = document.getElementById('parts-clear-link');
@@ -115,19 +106,16 @@
         if (!form || !results) return;
 
         async function loadParts(url, updateHistory = true) {
-
             const targetUrl = new URL(url, window.location.origin);
 
-            results.style.opacity = '0.5';
-            results.style.pointerEvents = 'none';
+            results.classList.add('opacity-50', 'pointer-events-none');
 
             try {
-
                 const response = await fetch(targetUrl, {
                     headers: {
                         'X-Requested-With': 'XMLHttpRequest',
-                        'Accept': 'text/html'
-                    }
+                        'Accept': 'text/html',
+                    },
                 });
 
                 if (!response.ok) {
@@ -136,72 +124,47 @@
 
                 results.innerHTML = await response.text();
 
-                const params = targetUrl.searchParams;
+                const search = targetUrl.searchParams.get('search') || '';
+                const status = targetUrl.searchParams.get('status') || '';
 
-                const search = params.get('search') || '';
-                const status = params.get('status') || '';
-
-                const hasFilters =
-                    search.trim() !== '' ||
-                    status.trim() !== '';
-
-                if (clearLink) {
-                    clearLink.classList.toggle('hidden', !hasFilters);
-                }
-
-                // Synchronize filters with URL.
                 form.querySelector('[name="search"]').value = search;
                 form.querySelector('[name="status"]').value = status;
 
+                const hasFilters = search.trim() !== '' || status.trim() !== '';
+
+                clearLink?.classList.toggle('hidden', !hasFilters);
+
                 if (updateHistory) {
-                    history.pushState({}, '', targetUrl);
+                    window.history.pushState({}, '', targetUrl);
                 }
-
             } catch (error) {
-
+                console.error(error);
                 window.location.href = targetUrl.href;
-
             } finally {
-
-                results.style.opacity = '1';
-                results.style.pointerEvents = '';
-
+                results.classList.remove('opacity-50', 'pointer-events-none');
             }
         }
 
-        // Search and status filter.
         form.addEventListener('submit', event => {
-
             event.preventDefault();
 
             const url = new URL(form.action, window.location.origin);
-
-            url.search = new URLSearchParams(
-                new FormData(form)
-            ).toString();
+            url.search = new URLSearchParams(new FormData(form)).toString();
 
             loadParts(url);
-
         });
 
-        // Clear filters.
         clearLink?.addEventListener('click', event => {
-
             event.preventDefault();
 
             form.querySelector('[name="search"]').value = '';
             form.querySelector('[name="status"]').value = '';
 
             loadParts(clearLink.href);
-
         });
 
-        // AJAX pagination only.
         results.addEventListener('click', event => {
-
-            const link = event.target.closest(
-                'nav[role="navigation"] a'
-            );
+            const link = event.target.closest('nav[role="navigation"] a');
 
             if (!link || !results.contains(link)) return;
 
@@ -211,24 +174,20 @@
                 event.metaKey ||
                 event.shiftKey ||
                 event.altKey
-            ) return;
+            ) {
+                return;
+            }
 
             const url = new URL(link.href, window.location.origin);
 
             if (url.origin !== window.location.origin) return;
 
             event.preventDefault();
-
             loadParts(url);
-
         });
 
-        // Browser Back and Forward.
         window.addEventListener('popstate', () => {
-
             loadParts(window.location.href, false);
-
         });
-
     });
 </script>

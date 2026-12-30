@@ -81,6 +81,26 @@ class UpdateVehicleRequest extends FormRequest
                 'integer',
                 'min:0',
             ],
+
+            'customer_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('customers', 'id')
+                    ->where('is_active', true)
+                    ->whereNull('deleted_at'),
+            ],
+
+            'driver_name' => [
+                'nullable',
+                'string',
+                'max:255',
+            ],
+
+            'driver_phone' => [
+                'nullable',
+                'string',
+                'max:30',
+            ],
         ];
     }
 

@@ -5,24 +5,18 @@
                 'id' => $attachment->id,
                 'file_name' => $attachment->file_name,
                 'url' => asset('storage/' . $attachment->file_path),
-                'is_image' => str_starts_with(
-                    (string) $attachment->file_type,
-                    'image/'
-                ),
+                'is_image' => str_starts_with((string) $attachment->file_type, 'image/'),
                 'file_size' => (int) ($attachment->file_size ?? 0),
                 'attachment_type' => $attachment->attachment_type ?? 'other',
                 'created_at' => $attachment->created_at?->format('d M Y, h:i A'),
                 'uploader' => $attachment->uploader?->name,
-                'delete_url' => route(
-                    'maintenance.repair-works.attachments.destroy',
-                    [
-                        'maintenance' => $maintenance->id,
-                        'visit' => $visit->id,
-                        'recordDefect' => $recordDefect->id,
-                        'repairWork' => $repairWork->id,
-                        'attachment' => $attachment->id,
-                    ]
-                ),
+                'delete_url' => route('maintenance.repair-works.attachments.destroy', [
+                    'maintenance' => $maintenance->id,
+                    'visit' => $visit->id,
+                    'recordDefect' => $recordDefect->id,
+                    'repairWork' => $repairWork->id,
+                    'attachment' => $attachment->id,
+                ]),
             ];
         })
         ->values()
@@ -30,25 +24,21 @@
 @endphp
 
 <div x-data="defectAttachments({
-        initialAttachments: @js($initialDefectAttachments),
+    initialAttachments: @js($initialDefectAttachments),
 
-        uploadUrl: @js(route(
-            'maintenance.repair-works.attachments.store',
-            [
-                'maintenance' => $maintenance->id,
-                'visit' => $visit->id,
-                'recordDefect' => $recordDefect->id,
-                'repairWork' => $repairWork->id,
-            ]
-        )),
+    canManageRepairActivity: @js((bool) $canManageAttachments),
 
-        csrf: @js(csrf_token()),
-    })" x-effect="
-        if (!canManageRepairActivity && open) {
-            open = false;
-            dragging = false;
-        }
-    " class="pt-2">
+    uploadUrl: @js(
+    route('maintenance.repair-works.attachments.store', [
+        'maintenance' => $maintenance->id,
+        'visit' => $visit->id,
+        'recordDefect' => $recordDefect->id,
+        'repairWork' => $repairWork->id,
+    ]),
+),
+
+    csrf: @js(csrf_token()),
+})" class="mt-2">
 
     {{-- HEADER --}}
     <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
@@ -75,7 +65,8 @@
             {{-- OPEN UPLOAD MODAL --}}
             <button type="button" x-show="canManageRepairActivity" x-cloak
                 @click="if (canManageRepairActivity) openModal($event)" title="Upload attachment"
-                aria-label="Upload attachment" class="group inline-flex h-10 w-10 items-center justify-center
+                aria-label="Upload attachment"
+                class="group inline-flex h-10 w-10 items-center justify-center
                        rounded-full border border-dashed border-indigo-300
                        bg-indigo-50 text-indigo-600
                        transition-all duration-200 ease-out
@@ -203,7 +194,8 @@
 
                         {{-- VIEW --}}
                         <a :href="attachment.url" target="_blank" rel="noopener noreferrer" title="View attachment"
-                            aria-label="View attachment" class="inline-flex h-8 w-8 items-center justify-center rounded-lg
+                            aria-label="View attachment"
+                            class="inline-flex h-8 w-8 items-center justify-center rounded-lg
                                    text-indigo-600 transition hover:bg-indigo-50 hover:text-indigo-800
                                    focus:outline-none">
 
@@ -220,13 +212,14 @@
                             @click="if (canManageRepairActivity) deleteAttachment(attachment)"
                             :disabled="deletingIds.includes(attachment.id)"
                             :title="deletingIds.includes(attachment.id) ? 'Deleting...' : 'Delete attachment'"
-                            aria-label="Delete attachment" class="inline-flex h-8 w-8 items-center justify-center rounded-lg
+                            aria-label="Delete attachment"
+                            class="inline-flex h-8 w-8 items-center justify-center rounded-lg
                                    text-red-600 transition hover:bg-red-50 hover:text-red-700
                                    focus:outline-none disabled:cursor-not-allowed disabled:opacity-50">
 
                             <svg x-show="!deletingIds.includes(attachment.id)" xmlns="http://www.w3.org/2000/svg"
-                                class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                                stroke-linecap="round" stroke-linejoin="round">
+                                class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 
                                 <path d="M3 6h18" />
                                 <path d="M8 6V4h8v2" />
@@ -235,9 +228,9 @@
                             </svg>
 
                             {{-- LOADING --}}
-                            <svg x-show="deletingIds.includes(attachment.id)" x-cloak xmlns="http://www.w3.org/2000/svg"
-                                class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="2">
+                            <svg x-show="deletingIds.includes(attachment.id)" x-cloak
+                                xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 animate-spin" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2">
 
                                 <circle cx="12" cy="12" r="9" class="opacity-25" />
                                 <path d="M21 12a9 9 0 0 0-9-9" stroke-linecap="round" />
@@ -265,8 +258,8 @@
                     Show less
                 </span>
 
-                <svg class="h-4 w-4 transition-transform duration-200" :class="showAll ? 'rotate-180' : ''" fill="none"
-                    viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <svg class="h-4 w-4 transition-transform duration-200" :class="showAll ? 'rotate-180' : ''"
+                    fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
 
                     <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
                 </svg>
@@ -302,7 +295,8 @@
                     <div
                         class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
 
-                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                            stroke-width="1.8">
 
                             <path stroke-linecap="round" stroke-linejoin="round"
                                 d="M12 16V4m0 0L7 9m5-5 5 5M5 16v3h14v-3" />
@@ -373,15 +367,18 @@
 
                 {{-- DROP ZONE --}}
                 <div @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false"
-                    @drop.prevent="dragging = false; queueFiles($event.dataTransfer.files)" :class="dragging
-                        ? 'border-blue-500 bg-blue-50'
-                        : 'border-gray-300 bg-gray-50 hover:border-gray-400'"
+                    @drop.prevent="dragging = false; queueFiles($event.dataTransfer.files)"
+                    :class="dragging
+                        ?
+                        'border-blue-500 bg-blue-50' :
+                        'border-gray-300 bg-gray-50 hover:border-gray-400'"
                     class="rounded-xl border-2 border-dashed px-4 py-7 text-center transition-colors sm:py-9">
 
                     <div
                         class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-600">
 
-                        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7">
+                        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                            stroke-width="1.7">
 
                             <path stroke-linecap="round" stroke-linejoin="round"
                                 d="M12 16V4m0 0L7 9m5-5 5 5M5 16v3h14v-3" />
@@ -437,8 +434,8 @@
                                     <div
                                         class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500">
 
-                                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
-                                            stroke-width="1.6">
+                                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24"
+                                            stroke="currentColor" stroke-width="1.6">
 
                                             <path stroke-linecap="round" stroke-linejoin="round"
                                                 d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
@@ -460,11 +457,13 @@
 
                                             <span x-text="formatSize(item.size)"></span>
 
-                                            <span :class="{
+                                            <span
+                                                :class="{
                                                     'text-blue-600': item.status === 'uploading',
                                                     'text-green-600': item.status === 'complete',
                                                     'text-red-600': item.status === 'failed'
-                                                }" x-text="statusLabel(item)">
+                                                }"
+                                                x-text="statusLabel(item)">
                                             </span>
 
                                         </div>
@@ -491,8 +490,8 @@
                                         @click="removeUpload(item.id)" aria-label="Remove file from upload queue"
                                         class="shrink-0 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
 
-                                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"
-                                            stroke-width="2">
+                                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24"
+                                            stroke="currentColor" stroke-width="2">
 
                                             <path stroke-linecap="round" stroke-linejoin="round"
                                                 d="M6 18 18 6M6 6l12 12" />
@@ -513,8 +512,8 @@
 
                     <svg class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
 
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"
-                            fill="none" />
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
+                            stroke-width="3" fill="none" />
 
                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v3a5 5 0 0 0-5 5H4Z" />
                     </svg>
@@ -530,9 +529,11 @@
 
 @once
     <script>
-        window.defectAttachments = function (config) {
+        window.defectAttachments = function(config) {
             return {
                 attachments: config.initialAttachments || [],
+                canManageRepairActivity: config.canManageRepairActivity === true,
+
                 uploadUrl: config.uploadUrl,
                 csrf: config.csrf,
 
@@ -551,9 +552,9 @@
                 closeTimer: null,
 
                 get visibleAttachments() {
-                    return this.showAll
-                        ? this.attachments
-                        : this.attachments.slice(0, 5);
+                    return this.showAll ?
+                        this.attachments :
+                        this.attachments.slice(0, 5);
                 },
 
                 updateUpload(id, changes) {
@@ -730,7 +731,8 @@
                         if (!event.lengthComputable) return;
 
                         const progress = Math.round(
-                            (event.loaded / event.total) * 100
+                            (event.loaded / event.total) *
+                            100
                         );
 
                         this.updateUpload(item.id, {
@@ -842,8 +844,8 @@
 
                 async deleteAttachment(attachment) {
                     if (!confirm(
-                        'Are you sure you want to delete this attachment?'
-                    )) {
+                            'Are you sure you want to delete this attachment?'
+                        )) {
                         return;
                     }
 
@@ -851,8 +853,7 @@
 
                     try {
                         const response = await fetch(
-                            attachment.delete_url,
-                            {
+                            attachment.delete_url, {
                                 method: 'DELETE',
                                 headers: {
                                     'X-CSRF-TOKEN': this.csrf,

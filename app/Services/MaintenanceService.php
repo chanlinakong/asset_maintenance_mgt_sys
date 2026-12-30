@@ -2,14 +2,16 @@
 
 namespace App\Services;
 
-use App\Models\MaintenanceRecord;
-use Illuminate\Support\Facades\DB;
-use App\Models\MaintenanceAudit;
-use Illuminate\Support\Facades\Auth;
 use App\Enums\MaintenanceStatus;
 use App\Enums\MaintenanceType;
 use App\Models\AssetDefect;
+use App\Models\Crane;
+use App\Models\MaintenanceAudit;
+use App\Models\MaintenanceRecord;
 use App\Models\MaintenanceRecordDefect;
+use App\Models\Vehicle;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class MaintenanceService
@@ -17,41 +19,59 @@ class MaintenanceService
     public function create(array $data): MaintenanceRecord
     {
         return DB::transaction(function () use ($data) {
-
             $defectIds = $data['defect_ids'] ?? [];
-
             $newDefects = $data['new_defects'] ?? [];
 
-            unset(
-                $data['defect_ids'],
-                $data['new_defects']
+            unset($data['defect_ids'], $data['new_defects']);
+
+            $vehicleId = $data['vehicle_id'] ?? null;
+            $craneId = $data['crane_id'] ?? null;
+
+            $this->validateAssetSelection($vehicleId, $craneId);
+
+
+            if ($craneId && !empty($data['maintenance_schedule_id'])) {
+                throw ValidationException::withMessages([
+                    'maintenance_schedule_id' => 'Crane maintenance cannot use a vehicle maintenance schedule.',
+                ]);
+            }
+
+
+            // Lock the selected asset and confirm it exists.
+            $this->lockAsset($vehicleId, $craneId);
+
+            // Existing defects must belong to this exact asset.
+            $this->validateDefectsBelongToAsset(
+                $defectIds,
+                $vehicleId,
+                $craneId
             );
 
             $data['parts_cost'] = $data['parts_cost'] ?? 0;
-
             $data['labor_cost'] = $data['labor_cost'] ?? 0;
-
             $data['other_cost'] = $data['other_cost'] ?? 0;
 
-            $data['cost'] = $data['parts_cost'] + $data['labor_cost'] + $data['other_cost'];
+            $data['cost'] = $this->calculateTotalCost(
+                $data['parts_cost'],
+                $data['labor_cost'],
+                $data['other_cost']
+            );
 
             $maintenance = MaintenanceRecord::create($data);
 
-            // Link existing defects to this maintenance report.
+            // Link existing defects.
             foreach ($defectIds as $defectId) {
-
                 MaintenanceRecordDefect::create([
                     'maintenance_record_id' => $maintenance->id,
                     'asset_defect_id' => $defectId,
                 ]);
             }
 
-
-            // Create new defects and link them to this report.
+            // Create new defects against the correct asset.
             foreach ($newDefects as $newDefectData) {
-
                 $defect = AssetDefect::create([
-                    'vehicle_id' => $maintenance->vehicle_id,
+                    'vehicle_id' => $vehicleId,
+                    'crane_id' => $craneId,
                     'defect_type_id' => $newDefectData['defect_type_id'],
                     'title' => $newDefectData['title'],
                     'description' => $newDefectData['description'] ?? null,
@@ -65,9 +85,8 @@ class MaintenanceService
                 ]);
             }
 
-            $maintenance->load('vehicle');
-
-            $maintenance->vehicle->syncMaintenanceStatus();
+            $this->loadMaintenanceAsset($maintenance);
+            $this->syncMaintenanceAssetStatus($maintenance);
 
             MaintenanceAudit::create([
                 'maintenance_record_id' => $maintenance->id,
@@ -87,23 +106,47 @@ class MaintenanceService
         array $data
     ): MaintenanceRecord {
         return DB::transaction(function () use ($maintenance, $data) {
-
-            // Lock the maintenance report to prevent concurrent updates.
             $lockedMaintenance = MaintenanceRecord::query()
                 ->lockForUpdate()
                 ->findOrFail($maintenance->id);
 
-            // Determine the requested status.
+            /*
+             * An asset cannot be changed after a maintenance record has
+             * been created. Its defects, visits, and repair history belong
+             * to that original asset.
+             */
+            $requestedVehicleId = $data['vehicle_id']
+                ?? $lockedMaintenance->vehicle_id;
+
+            $requestedCraneId = $data['crane_id']
+                ?? $lockedMaintenance->crane_id;
+
+            $this->validateAssetSelection(
+                $requestedVehicleId,
+                $requestedCraneId
+            );
+
+            if (
+                (int) ($requestedVehicleId ?? 0)
+                !== (int) ($lockedMaintenance->vehicle_id ?? 0)
+                || (int) ($requestedCraneId ?? 0)
+                !== (int) ($lockedMaintenance->crane_id ?? 0)
+            ) {
+                throw ValidationException::withMessages([
+                    'asset' => 'The assigned asset cannot be changed after the maintenance record has been created.',
+                ]);
+            }
+
+            unset($data['vehicle_id'], $data['crane_id']);
+
             $requestedStatus = $data['status'] ?? $lockedMaintenance->status;
 
             $requestedStatusValue = $requestedStatus instanceof MaintenanceStatus
                 ? $requestedStatus->value
                 : $requestedStatus;
 
-            // Only apply these checks when completing maintenance.
+            // Validate completion requirements.
             if ($requestedStatusValue === MaintenanceStatus::Completed->value) {
-
-                // 1. Check whether an active visit exists.
                 $hasActiveVisit = $lockedMaintenance->visits()
                     ->where('status', 'in_progress')
                     ->exists();
@@ -114,7 +157,6 @@ class MaintenanceService
                     ]);
                 }
 
-                // 2. Check whether any defect occurrence remains unresolved.
                 $hasUnresolvedDefects = $lockedMaintenance->recordDefects()
                     ->where(function ($query) {
                         $query->whereNull('repair_outcome')
@@ -129,53 +171,65 @@ class MaintenanceService
                 }
             }
 
-            // 3. Calculate maintenance costs.
-            $data['parts_cost'] = $data['parts_cost'] ?? 0;
-            $data['labor_cost'] = $data['labor_cost'] ?? 0;
-            $data['other_cost'] = $data['other_cost'] ?? 0;
+            // Preserve existing cost values when a field is omitted.
+            $partsCost = $data['parts_cost']
+                ?? $lockedMaintenance->parts_cost
+                ?? 0;
 
-            $data['cost'] = $data['parts_cost']
-                + $data['labor_cost']
-                + $data['other_cost'];
+            $laborCost = $data['labor_cost']
+                ?? $lockedMaintenance->labor_cost
+                ?? 0;
 
-            // 4. Keep the old status for audit logging.
+            $otherCost = $data['other_cost']
+                ?? $lockedMaintenance->other_cost
+                ?? 0;
+
+            $data['parts_cost'] = $partsCost;
+            $data['labor_cost'] = $laborCost;
+            $data['other_cost'] = $otherCost;
+
+            $data['cost'] = $this->calculateTotalCost(
+                $partsCost,
+                $laborCost,
+                $otherCost
+            );
+
             $oldStatus = $lockedMaintenance->status;
 
-            // 5. Update the maintenance report.
             $lockedMaintenance->update($data);
 
             $lockedMaintenance->load([
                 'vehicle',
+                'crane',
                 'maintenanceSchedule',
             ]);
 
             $newStatus = $lockedMaintenance->status;
 
-            // 6. Update vehicle kilometers when maintenance is completed.
+            // Only vehicle maintenance updates vehicle kilometers.
             if (
-                $newStatus === MaintenanceStatus::Completed &&
-                $lockedMaintenance->service_kilometers !== null &&
-                (
-                    $lockedMaintenance->vehicle->current_kilometers === null ||
-                    $lockedMaintenance->service_kilometers >
-                    $lockedMaintenance->vehicle->current_kilometers
+                $newStatus === MaintenanceStatus::Completed
+                && $lockedMaintenance->vehicle
+                && $lockedMaintenance->service_kilometers !== null
+                && (
+                    $lockedMaintenance->vehicle->current_kilometers === null
+                    || $lockedMaintenance->service_kilometers
+                    > $lockedMaintenance->vehicle->current_kilometers
                 )
             ) {
                 $lockedMaintenance->vehicle->update([
-                    'current_kilometers' =>
-                        $lockedMaintenance->service_kilometers,
+                    'current_kilometers' => $lockedMaintenance->service_kilometers,
                 ]);
             }
 
-            // 7. Synchronize vehicle maintenance status.
-            $lockedMaintenance->vehicle->syncMaintenanceStatus();
+            $this->syncMaintenanceAssetStatus($lockedMaintenance);
 
-            // 8. Update preventive maintenance schedule.
+            // Preventive schedules remain vehicle-specific.
             if (
-                $oldStatus !== MaintenanceStatus::Completed &&
-                $newStatus === MaintenanceStatus::Completed &&
-                $lockedMaintenance->type === MaintenanceType::Preventive &&
-                $lockedMaintenance->maintenanceSchedule
+                $oldStatus !== MaintenanceStatus::Completed
+                && $newStatus === MaintenanceStatus::Completed
+                && $lockedMaintenance->type === MaintenanceType::Preventive
+                && $lockedMaintenance->maintenanceSchedule
             ) {
                 $lockedMaintenance->maintenanceSchedule->markServiced(
                     $lockedMaintenance->completed_at,
@@ -183,7 +237,6 @@ class MaintenanceService
                 );
             }
 
-            // 9. Record status changes in the audit history.
             if ($oldStatus !== $newStatus) {
                 MaintenanceAudit::create([
                     'maintenance_record_id' => $lockedMaintenance->id,
@@ -195,94 +248,149 @@ class MaintenanceService
                 ]);
             }
 
-            return $lockedMaintenance->fresh();
+            return $lockedMaintenance->fresh([
+                'vehicle',
+                'crane',
+                'maintenanceSchedule',
+            ]);
         });
     }
 
-    // public function update(
-    //     MaintenanceRecord $maintenance,
-    //     array $data
-    // ): MaintenanceRecord {
-    //     return DB::transaction(function () use ($maintenance, $data) {
+    public function delete(MaintenanceRecord $maintenance): void
+    {
+        DB::transaction(function () use ($maintenance) {
+            $lockedMaintenance = MaintenanceRecord::query()
+                ->lockForUpdate()
+                ->findOrFail($maintenance->id);
 
-    //         $data['parts_cost'] = $data['parts_cost'] ?? 0;
+            $this->loadMaintenanceAsset($lockedMaintenance);
 
-    //         $data['labor_cost'] = $data['labor_cost'] ?? 0;
+            $lockedMaintenance->delete();
 
-    //         $data['other_cost'] = $data['other_cost'] ?? 0;
+            $this->syncMaintenanceAssetStatus($lockedMaintenance);
+        });
+    }
 
-    //         $data['cost'] = $data['parts_cost'] + $data['labor_cost'] + $data['other_cost'];
+    private function validateAssetSelection(
+        mixed $vehicleId,
+        mixed $craneId
+    ): void {
+        $hasVehicle = filled($vehicleId);
+        $hasCrane = filled($craneId);
+
+        if ($hasVehicle === $hasCrane) {
+            throw ValidationException::withMessages([
+                'asset' => 'Select exactly one vehicle or crane for this maintenance record.',
+            ]);
+        }
+    }
+
+    private function lockAsset(
+        mixed $vehicleId,
+        mixed $craneId
+    ): void {
+        if ($vehicleId) {
+            Vehicle::query()
+                ->lockForUpdate()
+                ->findOrFail($vehicleId);
+
+            return;
+        }
+
+        Crane::query()
+            ->lockForUpdate()
+            ->findOrFail($craneId);
+    }
 
 
-    //         $oldStatus = $maintenance->status;
+    private function validateDefectsBelongToAsset(
+        array $defectIds,
+        mixed $vehicleId,
+        mixed $craneId
+    ): void {
+        if (empty($defectIds)) {
+            return;
+        }
 
-    //         $maintenance->update($data);
+        $assetColumn = filled($vehicleId)
+            ? 'vehicle_id'
+            : 'crane_id';
 
-    //         $maintenance->load([
-    //             'vehicle',
-    //             'maintenanceSchedule',
-    //         ]);
+        $assetId = $vehicleId ?: $craneId;
 
-    //         $newStatus = $maintenance->status;
+        $uniqueDefectIds = array_unique(
+            array_map('intval', $defectIds)
+        );
 
-    //         if (
-    //             $newStatus === MaintenanceStatus::Completed &&
-    //             $maintenance->service_kilometers !== null
-    //             && (
-    //                 $maintenance->vehicle->current_kilometers === null
-    //                 || $maintenance->service_kilometers
-    //                 > $maintenance->vehicle->current_kilometers
-    //             )
-    //         ) {
-    //             $maintenance->vehicle->update([
-    //                 'current_kilometers' =>
-    //                     $maintenance->service_kilometers,
-    //             ]);
-    //         }
+        $validDefectIds = AssetDefect::query()
+            ->whereIn('id', $uniqueDefectIds)
+            ->where($assetColumn, $assetId)
+            ->whereIn('status', ['open', 'in_progress'])
+            ->whereDoesntHave(
+                'maintenanceRecordDefects',
+                function ($query) {
+                    $query->whereHas(
+                        'maintenanceRecord',
+                        function ($maintenanceQuery) {
+                            $maintenanceQuery->whereIn('status', [
+                                MaintenanceStatus::Pending->value,
+                                MaintenanceStatus::InProgress->value,
+                            ]);
+                        }
+                    );
+                }
+            )
+            ->pluck('id')
+            ->map(fn($id) => (int) $id)
+            ->all();
 
-    //         $maintenance->vehicle->syncMaintenanceStatus();
+        if (
+            count($validDefectIds) !== count($uniqueDefectIds)
+            || count($uniqueDefectIds) !== count($defectIds)
+        ) {
+            throw ValidationException::withMessages([
+                'defect_ids' => 'One or more selected defects do not belong to the selected asset, are already resolved, or are being handled by another active maintenance record.',
+            ]);
+        }
+    }
 
-    //         if (
-    //             $oldStatus !== MaintenanceStatus::Completed
-    //             && $newStatus === MaintenanceStatus::Completed
-    //             && $maintenance->type === MaintenanceType::Preventive
-    //             && $maintenance->maintenanceSchedule
-    //         ) {
-    //             $maintenance
-    //                 ->maintenanceSchedule
-    //                 ->markServiced(
-    //                     $maintenance->completed_at,
-    //                     $maintenance->service_kilometers
-    //                 );
-    //         }
 
-    //         if ($oldStatus !== $newStatus) {
+    private function calculateTotalCost(
+        mixed $partsCost,
+        mixed $laborCost,
+        mixed $otherCost
+    ): float {
+        return (float) $partsCost
+            + (float) $laborCost
+            + (float) $otherCost;
+    }
 
-    //             MaintenanceAudit::create([
-    //                 'maintenance_record_id' => $maintenance->id,
-    //                 'user_id' => Auth::id(),
-    //                 'action' => 'status_changed',
-    //                 'old_status' => $oldStatus->value,
-    //                 'new_status' => $newStatus->value,
-    //                 'description' =>
-    //                     'Maintenance status changed.',
-    //             ]);
-    //         }
-
-    //         return $maintenance->fresh();
-    //     });
-    // }
-
-    public function delete(
+    private function syncMaintenanceAssetStatus(
         MaintenanceRecord $maintenance
     ): void {
-        DB::transaction(function () use ($maintenance) {
+        if ($maintenance->vehicle_id) {
+            $maintenance->vehicle?->syncMaintenanceStatus();
 
-            $vehicle = $maintenance->vehicle;
+            return;
+        }
 
-            $maintenance->delete();
+        if ($maintenance->crane_id) {
+            $maintenance->crane?->syncMaintenanceStatus();
 
-            $vehicle->syncMaintenanceStatus();
-        });
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'asset' => 'This maintenance record has no assigned asset.',
+        ]);
+    }
+
+    private function loadMaintenanceAsset(
+        MaintenanceRecord $maintenance
+    ): MaintenanceRecord {
+        return $maintenance->load([
+            'vehicle',
+            'crane',
+        ]);
     }
 }

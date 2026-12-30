@@ -11,21 +11,16 @@
 
         $maintenanceType = $maintenance->type;
 
-        $maintenanceTypeValue = $maintenanceType instanceof \BackedEnum
-            ? $maintenanceType->value
-            : $maintenanceType;
+        $maintenanceTypeValue = $maintenanceType instanceof \BackedEnum ? $maintenanceType->value : $maintenanceType;
 
         $maintenanceStatus = $maintenance->status;
 
-        $maintenanceStatusValue = $maintenanceStatus instanceof \BackedEnum
-            ? $maintenanceStatus->value
-            : $maintenanceStatus;
+        $maintenanceStatusValue =
+            $maintenanceStatus instanceof \BackedEnum ? $maintenanceStatus->value : $maintenanceStatus;
 
         /* Cost calculation */
 
-        $partsTotal = $maintenance->maintenanceParts->sum(
-            fn($part) => (float) $part->total_cost
-        );
+        $partsTotal = $maintenance->maintenanceParts->sum(fn($part) => (float) $part->total_cost);
 
         $laborCost = (float) ($maintenance->labor_cost ?? 0);
 
@@ -42,11 +37,7 @@
 
         /* Workflow */
 
-        $workflow = [
-            MaintenanceStatus::Pending,
-            MaintenanceStatus::InProgress,
-            MaintenanceStatus::Completed,
-        ];
+        $workflow = [MaintenanceStatus::Pending, MaintenanceStatus::InProgress, MaintenanceStatus::Completed];
 
         /* Status helpers */
 
@@ -60,15 +51,12 @@
 
         $canUpdate = auth()->user()->can('update', $maintenance);
 
-        $canDelete = auth()->user()->role->value === 'admin'
-            && !$isInProgress
-            && !$isCompleted
-            && !$isCancelled;
+        $canDelete = auth()->user()->role->value === 'admin' && !$isInProgress && !$isCompleted && !$isCancelled;
     @endphp
 
     <div class="space-y-6">
 
-        {{--PAGE HEADER --}}
+        {{-- PAGE HEADER --}}
 
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 
@@ -82,7 +70,7 @@
 
                     {{ $maintenance->vehicle?->vehicle_code ?? '-' }}
 
-                    @if($maintenance->vehicle?->name)
+                    @if ($maintenance->vehicle?->name)
                         — {{ $maintenance->vehicle->name }}
                     @endif
 
@@ -124,29 +112,25 @@
 
         </div>
 
-        {{--SUCCESS MESSAGE --}}
+        {{-- SUCCESS MESSAGE --}}
 
-        @if(session('success'))
-
+        @if (session('success'))
             <div class="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-700">
                 {{ session('success') }}
             </div>
-
         @endif
 
-        {{--ERROR MESSAGE --}}
+        {{-- ERROR MESSAGE --}}
 
-        @if(session('error'))
-
+        @if (session('error'))
             <div class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
                 {{ session('error') }}
             </div>
-
         @endif
 
-        {{--VALIDATION ERRORS --}}
+        {{-- VALIDATION ERRORS --}}
 
-        @if($errors->any())
+        @if ($errors->any())
 
             <div class="rounded-lg bg-red-50 p-4">
 
@@ -156,12 +140,10 @@
 
                 <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-red-700">
 
-                    @foreach($errors->all() as $error)
-
+                    @foreach ($errors->all() as $error)
                         <li>
                             {{ $error }}
                         </li>
-
                     @endforeach
 
                 </ul>
@@ -170,7 +152,7 @@
 
         @endif
 
-        {{--MAINTENANCE WORKFLOW & Status --}}
+        {{-- MAINTENANCE WORKFLOW & Status --}}
 
         <div class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
 
@@ -184,64 +166,51 @@
 
             <div class="mt-6 flex flex-wrap items-center gap-2">
 
-                @foreach($workflow as $status)
+                @foreach ($workflow as $status)
+                    @php
+                        $isCurrent = $maintenance->status === $status;
 
-                        @php
-                            $isCurrent = $maintenance->status === $status;
+                        $isCompletedStep =
+                            $isCompleted &&
+                            in_array(
+                                $status,
+                                [
+                                    MaintenanceStatus::Pending,
+                                    MaintenanceStatus::InProgress,
+                                    MaintenanceStatus::Completed,
+                                ],
+                                true,
+                            );
 
-                            $isCompletedStep =
-                                $isCompleted
-                                && in_array(
-                                    $status,
-                                    [
-                                        MaintenanceStatus::Pending,
-                                        MaintenanceStatus::InProgress,
-                                        MaintenanceStatus::Completed
-                                    ],
-                                    true
-                                );
+                        $isPastStep = $isCompleted && $status !== MaintenanceStatus::Completed;
+                    @endphp
 
-                            $isPastStep =
-                                $isCompleted
-                                && $status !== MaintenanceStatus::Completed;
-                        @endphp
+                    <div @class([
+                        'rounded-full px-4 py-2 text-sm font-medium',
+                    
+                        'bg-gray-900 text-white' => $isCurrent,
+                    
+                        'bg-green-100 text-green-700' => $isPastStep,
+                    
+                        'bg-gray-100 text-gray-500' => !$isCurrent && !$isPastStep,
+                    ])>
 
-                        <div @class([
-                            'rounded-full px-4 py-2 text-sm font-medium',
+                        {{ str($status->value)->replace('_', ' ')->title() }}
 
-                            'bg-gray-900 text-white'
-                            => $isCurrent,
+                    </div>
 
-                            'bg-green-100 text-green-700'
-                            => $isPastStep,
-
-                            'bg-gray-100 text-gray-500'
-                            => !$isCurrent && !$isPastStep,
-                        ])>
-
-                            {{ str($status->value)
-                    ->replace('_', ' ')
-                    ->title()
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        }}
-
-                        </div>
-
-                        @if(!$loop->last)
-
-                            <span class="text-gray-400">
-                                →
-                            </span>
-
-                        @endif
-
+                    @if (!$loop->last)
+                        <span class="text-gray-400">
+                            →
+                        </span>
+                    @endif
                 @endforeach
 
             </div>
 
             {{-- Cancelled --}}
 
-            @if($isCancelled)
-
+            @if ($isCancelled)
                 <div class="mt-5 rounded-lg border border-red-200 bg-red-50 p-4">
 
                     <p class="font-medium text-red-800">
@@ -254,30 +223,27 @@
                     </p>
 
                 </div>
-
             @endif
 
             {{-- Completed Status shows in workflow block --}}
 
-            <!-- @if($isCompleted)
+            <!-- @if ($isCompleted)
+    <div class="mt-5 rounded-lg border border-green-200 bg-green-50 p-4">
 
-                    <div class="mt-5 rounded-lg border border-green-200 bg-green-50 p-4">
+                                <p class="font-medium text-green-800">
+                                    Maintenance Completed
+                                </p>
 
-                        <p class="font-medium text-green-800">
-                            Maintenance Completed
-                        </p>
+                                <p class="mt-1 text-sm text-green-700">
+                                    This maintenance record has been completed.
+                                </p>
 
-                        <p class="mt-1 text-sm text-green-700">
-                            This maintenance record has been completed.
-                        </p>
-
-                    </div>
-
-                @endif -->
+                            </div>
+    @endif -->
 
         </div>
 
-        {{--MAINTENANCE INFORMATION --}}
+        {{-- MAINTENANCE INFORMATION --}}
 
         <div class="rounded-xl bg-white p-6 shadow-sm">
 
@@ -299,7 +265,7 @@
 
                         {{ $maintenance->vehicle?->vehicle_code ?? '-' }}
 
-                        @if($maintenance->vehicle?->name)
+                        @if ($maintenance->vehicle?->name)
                             — {{ $maintenance->vehicle->name }}
                         @endif
 
@@ -317,15 +283,12 @@
                     <p class="mt-1">
                         <span @class([
                             'inline-flex rounded-full px-3 py-1 text-xs font-semibold',
-
-                            'bg-purple-100 text-purple-700' =>
-                                $maintenanceTypeValue === 'preventive',
-
-                            'bg-orange-100 text-orange-700' =>
-                                $maintenanceTypeValue === 'corrective',
-
-                            'bg-indigo-100 text-indigo-700' =>
-                                $maintenanceTypeValue === 'inspection',
+                        
+                            'bg-purple-100 text-purple-700' => $maintenanceTypeValue === 'preventive',
+                        
+                            'bg-orange-100 text-orange-700' => $maintenanceTypeValue === 'corrective',
+                        
+                            'bg-indigo-100 text-indigo-700' => $maintenanceTypeValue === 'inspection',
                         ])>
                             {{ $maintenanceTypeValue ? str($maintenanceTypeValue)->replace('_', ' ')->title() : '-' }}
                         </span>
@@ -341,25 +304,19 @@
 
                     <p class="mt-1">
                         @if ($maintenanceStatusValue)
-                                        <span @class([
-                                            'inline-flex rounded-full px-3 py-1 text-xs font-semibold',
-
-                                            'bg-yellow-100 text-yellow-700' =>
-                                                $maintenanceStatusValue === 'pending',
-
-                                            'bg-blue-100 text-blue-700' =>
-                                                $maintenanceStatusValue === 'in_progress',
-
-                                            'bg-green-100 text-green-700' =>
-                                                $maintenanceStatusValue === 'completed',
-
-                                            'bg-red-100 text-red-700' =>
-                                                $maintenanceStatusValue === 'cancelled',
-                                        ])>
-                                            {{ str($maintenanceStatusValue)
-                            ->replace('_', ' ')
-                            ->title() }}
-                                        </span>
+                            <span @class([
+                                'inline-flex rounded-full px-3 py-1 text-xs font-semibold',
+                            
+                                'bg-yellow-100 text-yellow-700' => $maintenanceStatusValue === 'pending',
+                            
+                                'bg-blue-100 text-blue-700' => $maintenanceStatusValue === 'in_progress',
+                            
+                                'bg-green-100 text-green-700' => $maintenanceStatusValue === 'completed',
+                            
+                                'bg-red-100 text-red-700' => $maintenanceStatusValue === 'cancelled',
+                            ])>
+                                {{ str($maintenanceStatusValue)->replace('_', ' ')->title() }}
+                            </span>
                         @else
                             <span class="text-gray-900">-</span>
                         @endif
@@ -392,10 +349,7 @@
 
                     <p class="mt-1 font-medium text-gray-900">
 
-                        {{ $maintenance->reported_at
-        ? $maintenance->reported_at->format('d M Y H:i')
-        : '-'
-                                                                                                                                                                                                                                                                                                                                        }}
+                        {{ $maintenance->reported_at ? $maintenance->reported_at->format('d M Y H:i') : '-' }}
 
                     </p>
 
@@ -411,10 +365,7 @@
 
                     <p class="mt-1 font-medium text-gray-900">
 
-                        {{ $maintenance->started_at
-        ? $maintenance->started_at->format('d M Y H:i')
-        : '-'
-                                                                                                                                                                                                                                                                                                                                        }}
+                        {{ $maintenance->started_at ? $maintenance->started_at->format('d M Y H:i') : '-' }}
 
                     </p>
 
@@ -430,10 +381,7 @@
 
                     <p class="mt-1 font-medium text-gray-900">
 
-                        {{ $maintenance->completed_at
-        ? $maintenance->completed_at->format('d M Y H:i')
-        : '-'
-                                                                                                                                                                                                                                                                                                                                        }}
+                        {{ $maintenance->completed_at ? $maintenance->completed_at->format('d M Y H:i') : '-' }}
 
                     </p>
 
@@ -449,10 +397,7 @@
 
                     <p class="mt-1 font-medium text-gray-900">
 
-                        {{ $maintenance->service_kilometers !== null
-        ? number_format($maintenance->service_kilometers) . ' km'
-        : '-'
-                                                                                                                                                                                                                                                                                                                                        }}
+                        {{ $maintenance->service_kilometers !== null ? number_format($maintenance->service_kilometers) . ' km' : '-' }}
 
                     </p>
 
@@ -508,13 +453,14 @@
         {{-- MAINTENANCE VISITS --}}
 
         <section id="maintenance-visits-section" x-data="maintenanceVisits({
-                                                visitCount: {{ $maintenance->visits->count() }},
-                                                hasActiveVisit: @js($hasActiveVisit),
-                                                isPending: @js($isPending),
-                                                canUpdate: @js($canUpdate),
-                                                isInProgress: @js($isInProgress),
-                                                isCompleted: @js($isCompleted),
-                                            })" @complete-visit.window="completeVisit($event.detail.button)"
+            visitCount: {{ $maintenance->visits->count() }},
+            hasActiveVisit: @js($hasActiveVisit),
+            isPending: @js($isPending),
+            canUpdate: @js($canUpdate),
+            isInProgress: @js($isInProgress),
+            isCompleted: @js($isCompleted),
+        })"
+            @complete-visit.window="completeVisit($event.detail.button)"
             class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
 
             {{-- SECTION HEADER --}}
@@ -524,7 +470,8 @@
                     <div class="flex items-start gap-3">
                         <div
                             class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round"
                                     d="M8 7V3m8 4V3M4 11h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Z" />
                             </svg>
@@ -550,8 +497,7 @@
                         </span>
 
                         {{-- VISIT STATUS NOTICE --}}
-                        @if($hasActiveVisit)
-
+                        @if ($hasActiveVisit)
                             {{-- ACTIVE VISIT --}}
                             <span x-show="hasActiveVisit" x-cloak
                                 class="inline-flex max-w-full items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-orange-700">
@@ -583,9 +529,7 @@
                                 </span>
                                 <span class="sm:hidden">Not started</span>
                             </span>
-
                         @elseif($isPending)
-
                             {{-- MAINTENANCE NOT STARTED --}}
                             <span
                                 class="inline-flex max-w-full items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-amber-800"
@@ -602,7 +546,6 @@
                                 </span>
                                 <span class="sm:hidden">Not started</span>
                             </span>
-
                         @endif
 
                     </div>
@@ -620,7 +563,8 @@
 
                 {{-- AJAX ERROR --}}
                 <div x-show="errorMessage" x-cloak x-transition.opacity.duration.200ms
-                    class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" x-text="errorMessage">
+                    class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                    x-text="errorMessage">
                 </div>
 
                 {{-- REGISTER NEW VISIT --}}
@@ -632,7 +576,8 @@
                         <div class="mb-4 flex items-start gap-3">
                             <div
                                 class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-indigo-600 shadow-sm">
-                                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                    stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m-7-7h14" />
                                 </svg>
                             </div>
@@ -686,8 +631,8 @@
 
                                     <svg x-show="submittingVisit" x-cloak class="h-4 w-4 animate-spin" fill="none"
                                         viewBox="0 0 24 24">
-                                        <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"
-                                            opacity=".25" />
+                                        <circle cx="12" cy="12" r="10" stroke="currentColor"
+                                            stroke-width="4" opacity=".25" />
                                         <path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" stroke-width="4" />
                                     </svg>
 
@@ -699,7 +644,8 @@
                         </form>
                     </div>
                 </div>
-                <div x-show="!isPending && !isInProgress" x-cloak class="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                <div x-show="!isPending && !isInProgress" x-cloak
+                    class="rounded-xl border border-gray-200 bg-gray-50 p-4">
                     <p class="text-sm font-medium text-gray-800">
                         Visit registration unavailable
                     </p>
@@ -724,10 +670,10 @@
                     <div id="visit-history-list" class="space-y-4">
 
                         @forelse($maintenance->visits as $visit)
-
                             @include('maintenance.partials.visit-card', [
                                 'maintenance' => $maintenance,
                                 'visit' => $visit,
+                                'warehouses' => $warehouses,
                                 'parts' => $parts,
                                 'canUpdate' => $canUpdate,
                                 'isInProgress' => $isInProgress,
@@ -752,10 +698,10 @@
                                 </h4>
 
                                 <p class="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-gray-500">
-                                    Register the first visit to begin recording inspections, repair activities, and spare parts.
+                                    Register the first visit to begin recording inspections, repair activities, and spare
+                                    parts.
                                 </p>
                             </div>
-
                         @endforelse
 
                     </div>
@@ -772,26 +718,27 @@
                 partsTotal: @js((float) $partsTotal),
                 laborCost: @js((float) $laborCost),
                 otherCost: @js((float) $otherCost),
-
+            
                 get totalCost() {
                     return this.partsTotal + this.laborCost + this.otherCost;
                 },
-
+            
                 formatCost(value) {
                     return Number(value).toLocaleString('en-US', {
                         minimumFractionDigits: 2,
                         maximumFractionDigits: 2
                     });
                 },
-
+            
                 updatePartsCost(event) {
                     const delta = Number(event.detail?.delta ?? 0);
-
+            
                     if (!Number.isFinite(delta)) return;
-
+            
                     this.partsTotal = Math.max(0, this.partsTotal + delta);
                 }
-            }" @maintenance-part-cost-changed.window="updatePartsCost($event)" class="rounded-xl bg-white p-6 shadow-sm">
+            }" @maintenance-part-cost-changed.window="updatePartsCost($event)"
+                class="rounded-xl bg-white p-6 shadow-sm">
 
                 <h2 class="text-lg font-semibold text-gray-900">
                     Cost Summary
@@ -859,8 +806,8 @@
 
                         <p class="mt-1 text-xl font-semibold text-gray-900">
                             {{ $maintenance->vehicle?->current_kilometers !== null
-        ? number_format($maintenance->vehicle->current_kilometers) . ' km'
-        : '-' }}
+                                ? number_format($maintenance->vehicle->current_kilometers) . ' km'
+                                : '-' }}
                         </p>
                     </div>
                 </div>
@@ -869,11 +816,10 @@
         </div>
         {{-- GENERAL ATTACHMENTS --}}
         @php
-            $generalAttachments = $maintenance->attachments
-                ->whereNull('maintenance_visit_id');
+            $generalAttachments = $maintenance->attachments->whereNull('maintenance_visit_id');
         @endphp
 
-        @if($generalAttachments->isNotEmpty())
+        @if ($generalAttachments->isNotEmpty())
             <div class="mt-6 rounded-xl border border-gray-200 bg-white p-5">
 
                 <h3 class="text-sm font-semibold text-gray-900">
@@ -885,8 +831,9 @@
                 </p>
 
                 <div class="mt-4 space-y-3">
-                    @foreach($generalAttachments as $attachment)
-                        <div class="flex items-center justify-between gap-3 border-b border-gray-100 pb-3 last:border-0 last:pb-0">
+                    @foreach ($generalAttachments as $attachment)
+                        <div
+                            class="flex items-center justify-between gap-3 border-b border-gray-100 pb-3 last:border-0 last:pb-0">
 
                             <div class="min-w-0">
                                 <p class="truncate text-sm font-medium text-gray-800">
@@ -900,7 +847,8 @@
                                 </p>
                             </div>
 
-                            <a href="{{ asset('storage/' . $attachment->file_path) }}" target="_blank" rel="noopener noreferrer"
+                            <a href="{{ asset('storage/' . $attachment->file_path) }}" target="_blank"
+                                rel="noopener noreferrer"
                                 class="shrink-0 text-xs font-semibold text-indigo-600 hover:text-indigo-800">
                                 View
                             </a>
@@ -915,7 +863,7 @@
     </div>
 
 
-    {{--ACTIVITY HISTORY --}}
+    {{-- ACTIVITY HISTORY --}}
 
     <div class="rounded-xl bg-white p-6 shadow-sm mt-5">
 
@@ -931,7 +879,6 @@
         <div class="mt-6 space-y-5">
 
             @forelse($maintenance->audits as $audit)
-
                 <div class="flex gap-4">
 
                     {{-- Icon / timeline --}}
@@ -940,50 +887,40 @@
 
                         <div
                             class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    @if($audit->action === 'created')
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        bg-green-50 text-green-700
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    @if ($audit->action === 'created') bg-green-50 text-green-700
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     @elseif($audit->action === 'status_changed')
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         bg-blue-50 text-blue-700
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     @else
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        bg-gray-100 text-gray-600
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    @endif">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        bg-gray-100 text-gray-600 @endif">
 
-                            @if($audit->action === 'created')
-
+                            @if ($audit->action === 'created')
                                 {{-- Created: Plus icon --}}
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24"
-                                    stroke="currentColor" stroke-width="1.8">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none"
+                                    viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m-7-7h14" />
                                 </svg>
-
                             @elseif($audit->action === 'status_changed')
-
                                 {{-- Status changed: Refresh icon --}}
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24"
-                                    stroke="currentColor" stroke-width="1.8">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none"
+                                    viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5" />
                                     <path stroke-linecap="round" stroke-linejoin="round"
                                         d="M5.64 15A7 7 0 0018.36 18M18.36 9A7 7 0 005.64 6" />
                                 </svg>
-
                             @else
-
                                 {{-- Updated: Pencil icon --}}
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24"
-                                    stroke="currentColor" stroke-width="1.8">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none"
+                                    viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                     <path stroke-linecap="round" stroke-linejoin="round"
                                         d="M16.862 4.487l2.651 2.651M4 20l4.5-1 11.2-11.2a1.875 1.875 0 00-2.65-2.65L5.85 16.35 4 20z" />
                                 </svg>
-
                             @endif
 
                         </div>
 
 
-                        @unless($loop->last)
-
+                        @unless ($loop->last)
                             <div class="mt-2 h-full w-px bg-gray-200"></div>
-
                         @endunless
 
                     </div>
@@ -995,45 +932,32 @@
 
                         <p class="font-medium text-gray-900">
 
-                            {{ str($audit->action)
-                ->replace('_', ' ')
-                ->title()
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            }}
+                            {{ str($audit->action)->replace('_', ' ')->title() }}
 
                         </p>
 
 
                         {{-- Status transition --}}
 
-                        @if($audit->old_status && $audit->new_status)
+                        @if ($audit->old_status && $audit->new_status)
+                            <p class="mt-1 text-sm text-gray-600">
 
-                                <p class="mt-1 text-sm text-gray-600">
+                                {{ str($audit->old_status)->replace('_', ' ')->title() }}
 
-                                    {{ str($audit->old_status)
-                            ->replace('_', ' ')
-                            ->title()
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        }}
+                                →
 
-                                    →
+                                {{ str($audit->new_status)->replace('_', ' ')->title() }}
 
-                                    {{ str($audit->new_status)
-                            ->replace('_', ' ')
-                            ->title()
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        }}
-
-                                </p>
-
+                            </p>
                         @endif
 
 
                         {{-- Description --}}
 
-                        @if($audit->description)
-
+                        @if ($audit->description)
                             <p class="mt-1 text-sm text-gray-500">
                                 {{ $audit->description }}
                             </p>
-
                         @endif
 
 
@@ -1045,10 +969,7 @@
 
                             ·
 
-                            {{ $audit->created_at
-                ? $audit->created_at->format('d M Y, H:i')
-                : '-'
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            }}
+                            {{ $audit->created_at ? $audit->created_at->format('d M Y, H:i') : '-' }}
 
                         </p>
 
@@ -1061,7 +982,6 @@
                 <p class="text-sm text-gray-500">
                     No activity history available.
                 </p>
-
             @endforelse
 
         </div>
@@ -1074,7 +994,6 @@
 @endsection
 
 <script>
-
     function maintenanceVisits(config) {
         return {
             visitCount: config.visitCount,

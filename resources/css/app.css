@@ -11,3 +11,47 @@
 [x-cloak] {
     display: none !important;
 }
+
+/* ========================================
+   Sidebar Auto-Hide Scrollbar
+======================================== */
+
+.sidebar-scrollbar {
+    overflow-y: auto;
+    overflow-x: hidden;
+
+    /* Firefox */
+    scrollbar-width: none;
+
+    /* Smooth scrolling */
+    scroll-behavior: smooth;
+}
+
+/* Chrome, Edge, Safari */
+.sidebar-scrollbar::-webkit-scrollbar {
+    width: 0;
+}
+
+.sidebar-scrollbar::-webkit-scrollbar-thumb {
+    background-color: #d1d5db;
+    border-radius: 9999px;
+}
+
+/* Show thin scrollbar while scrolling */
+.sidebar-scrollbar.is-scrolling {
+    scrollbar-width: thin;
+    scrollbar-color: #d1d5db transparent;
+}
+
+.sidebar-scrollbar.is-scrolling::-webkit-scrollbar {
+    width: 3px;
+}
+
+.sidebar-scrollbar.is-scrolling::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.sidebar-scrollbar.is-scrolling::-webkit-scrollbar-thumb {
+    background-color: #d1d5db;
+    border-radius: 9999px;
+}

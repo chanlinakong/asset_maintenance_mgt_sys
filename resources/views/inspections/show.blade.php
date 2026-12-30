@@ -5,34 +5,35 @@
 @section('content')
 
     @php
-        use App\Enums\InspectionStatus;
+        use App\Models\InspectionChecklistResult;
 
         $status = $inspection->status;
-
-        $statusValue = $status instanceof \BackedEnum
-            ? $status->value
-            : $status;
+        $statusValue = $status instanceof \BackedEnum ? $status->value : $status;
 
         $type = $inspection->inspection_type;
+        $typeValue = $type instanceof \BackedEnum ? $type->value : $type;
 
-        $typeValue = $type instanceof \BackedEnum
-            ? $type->value
-            : $type;
+        $isVehicle = $inspection->isVehicleInspection();
+        $isCrane = $inspection->isCraneInspection();
 
         $canUpdate = auth()->user()->can('update', $inspection);
         $canSubmit = auth()->user()->can('submit', $inspection);
         $canReview = auth()->user()->can('review', $inspection);
         $canDelete = auth()->user()->can('delete', $inspection);
 
-        $maintenanceFindingCount = $inspection->findings
-            ->where('requires_maintenance', true)
+        $isDraft = $statusValue === 'draft';
+        $isSubmitted = $statusValue === 'submitted';
+        $isReturned = $statusValue === 'returned';
+        $isAccepted = $statusValue === 'accepted';
+        $isMaintenanceRequired = $statusValue === 'maintenance_required';
+
+        $maintenanceFindingCount = $inspection->checklistResults
+            ->filter(fn($result) => $result->requiresRepair())
             ->count();
 
-        $isDraft = $inspection->status === InspectionStatus::Draft;
-        $isSubmitted = $inspection->status === InspectionStatus::Submitted;
-        $isReturned = $inspection->status === InspectionStatus::Returned;
-        $isAccepted = $inspection->status === InspectionStatus::Accepted;
-        $isMaintenanceRequired = $inspection->status === InspectionStatus::MaintenanceRequired;
+        /*
+        | Status Description
+        */
 
         $statusDescription = match ($statusValue) {
             'draft' => 'This inspection is being prepared and has not yet been submitted for review.',
@@ -42,11 +43,70 @@
             'maintenance_required' => 'This inspection requires corrective maintenance.',
             default => 'Inspection status information.',
         };
+
+        /*
+        | Checklist Result Descriptions
+        */
+
+        $resultDescriptions = [
+            InspectionChecklistResult::RESULT_NORMAL => 'Normal',
+            InspectionChecklistResult::RESULT_URGENT_FIX => 'Urgent Fix',
+            InspectionChecklistResult::RESULT_NEED_FIXING => 'Need Fixing',
+            InspectionChecklistResult::RESULT_NEED_ADJUST => 'Need Adjustment',
+            InspectionChecklistResult::RESULT_ADDED => 'Added',
+            InspectionChecklistResult::RESULT_TIGHTENED => 'Tightened',
+
+            // Crane-specific result
+            InspectionChecklistResult::RESULT_CLEANED => 'Cleaned',
+        ];
+
+        /*
+        | Checklist Result Styles
+        */
+
+        $resultStyles = [
+            InspectionChecklistResult::RESULT_NORMAL => 'bg-green-50 text-green-700 border-green-200',
+            InspectionChecklistResult::RESULT_URGENT_FIX => 'bg-red-50 text-red-700 border-red-200',
+            InspectionChecklistResult::RESULT_NEED_FIXING => 'bg-orange-50 text-orange-700 border-orange-200',
+            InspectionChecklistResult::RESULT_NEED_ADJUST => 'bg-amber-50 text-amber-700 border-amber-200',
+            InspectionChecklistResult::RESULT_ADDED => 'bg-blue-50 text-blue-700 border-blue-200',
+            InspectionChecklistResult::RESULT_TIGHTENED => 'bg-indigo-50 text-indigo-700 border-indigo-200',
+
+            // Crane-specific result
+            InspectionChecklistResult::RESULT_CLEANED => 'bg-teal-50 text-teal-700 border-teal-200',
+        ];
+
+        /*
+        | Review Workflow Steps
+        */
+
+        $workflowSteps = [
+            'draft' => 'Draft',
+            'submitted' => 'Submitted',
+        ];
+
+        if ($isReturned) {
+            $workflowSteps['returned'] = 'Returned';
+        } elseif ($isAccepted) {
+            $workflowSteps['accepted'] = 'Accepted';
+        } elseif ($isMaintenanceRequired) {
+            $workflowSteps['maintenance_required'] = 'Maintenance Required';
+        }
+
+        $completedSteps = match ($statusValue) {
+            'submitted', 'returned', 'accepted', 'maintenance_required' => ['draft'],
+            default => [],
+        };
+
+        if (in_array($statusValue, ['returned', 'accepted', 'maintenance_required'], true)) {
+            $completedSteps[] = 'submitted';
+        }
     @endphp
 
     <div class="space-y-6">
 
-        {{-- Page Header --}}
+        {{-- PAGE HEADER --}}
+
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 
             <div class="min-w-0">
@@ -55,24 +115,34 @@
                 </h1>
 
                 <p class="mt-1 text-sm text-gray-500">
-                    {{ $inspection->vehicle?->vehicle_code ?? '-' }}
 
-                    @if($inspection->vehicle?->name)
-                        — {{ $inspection->vehicle->name }}
+                    @if ($isVehicle)
+                        {{ $inspection->vehicle?->vehicle_code ?? '-' }}
+
+                        @if ($inspection->vehicle?->name)
+                            — {{ $inspection->vehicle->name }}
+                        @endif
+                    @elseif($isCrane)
+                        {{ $inspection->crane?->crane_code ?? '-' }}
+
+                        @if ($inspection->crane?->crane_name)
+                            — {{ $inspection->crane->crane_name }}
+                        @endif
                     @endif
+
                 </p>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
 
-                @if($canUpdate)
+                @if ($canUpdate)
                     <a href="{{ route('inspections.edit', $inspection) }}"
                         class="inline-flex h-10 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-4 text-sm font-medium text-blue-700 transition hover:bg-blue-100">
                         Edit
                     </a>
                 @endif
 
-                @if($canDelete)
+                @if ($canDelete)
                     <form method="POST" action="{{ route('inspections.destroy', $inspection) }}"
                         onsubmit="return confirm('Are you sure you want to delete this inspection?')">
 
@@ -86,7 +156,7 @@
                     </form>
                 @endif
 
-                <a href="{{ route('inspections.index') }}"
+                <a href="{{ $isCrane ? route('crane-inspections.index') : route('inspections.index') }}"
                     class="inline-flex h-10 items-center justify-center rounded-lg bg-gray-900 px-4 text-sm font-medium text-white transition hover:bg-gray-800">
                     Back
                 </a>
@@ -94,22 +164,21 @@
             </div>
         </div>
 
-        {{-- Success Message --}}
-        @if(session('success'))
+        {{-- FLASH MESSAGES --}}
+
+        @if (session('success'))
             <div class="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
                 {{ session('success') }}
             </div>
         @endif
 
-        {{-- Error Message --}}
-        @if(session('error'))
+        @if (session('error'))
             <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                 {{ session('error') }}
             </div>
         @endif
 
-        {{-- Validation Errors --}}
-        @if($errors->any())
+        @if ($errors->any())
             <div class="rounded-lg border border-red-200 bg-red-50 p-4">
 
                 <p class="font-medium text-red-800">
@@ -117,7 +186,7 @@
                 </p>
 
                 <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-red-700">
-                    @foreach($errors->all() as $error)
+                    @foreach ($errors->all() as $error)
                         <li>{{ $error }}</li>
                     @endforeach
                 </ul>
@@ -125,7 +194,8 @@
             </div>
         @endif
 
-        {{-- Inspection Workflow --}}
+        {{-- INSPECTION WORKFLOW --}}
+
         <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
 
             <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -159,31 +229,11 @@
 
             <div class="mt-6 flex flex-wrap items-center gap-2">
 
-                @foreach([
-                        'draft' => 'Draft',
-                        'submitted' => 'Submitted',
-                        'returned' => 'Returned',
-                        'accepted' => 'Accepted',
-                        'maintenance_required' => 'Maintenance Required',
-                    ] as $value => $label)
-
+                @foreach ($workflowSteps as $value => $label)
                     @php
                         $isCurrentStep = $statusValue === $value;
-
-                        $isCompletedStep = match ($statusValue) {
-                            'submitted' => $value === 'draft',
-                            'returned' => in_array($value, ['draft', 'submitted']),
-                            'accepted' => in_array($value, ['draft', 'submitted']),
-                            'maintenance_required' => in_array($value, ['draft', 'submitted']),
-                            default => false,
-                        };
+                        $isCompletedStep = in_array($value, $completedSteps, true);
                     @endphp
-
-                    @if($value === 'returned' || $value === 'accepted' || $value === 'maintenance_required')
-                        @if(!$isCurrentStep)
-                            @continue
-                        @endif
-                    @endif
 
                     <div @class([
                         'rounded-full px-3 py-2 text-xs font-semibold',
@@ -194,19 +244,19 @@
                         {{ $label }}
                     </div>
 
-                    @if(!$loop->last && $value !== 'returned' && $value !== 'accepted' && $value !== 'maintenance_required')
+                    @if (!$loop->last)
                         <span class="text-gray-300">→</span>
                     @endif
-
                 @endforeach
 
             </div>
 
-            @if($isReturned)
+            @if ($isReturned)
                 <div class="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4">
                     <p class="text-sm font-semibold text-amber-900">
                         Correction Required
                     </p>
+
                     <p class="mt-1 text-sm text-amber-800">
                         Please review the administrator's remarks below and update this inspection before resubmitting.
                     </p>
@@ -216,6 +266,7 @@
                     <p class="text-sm font-semibold text-green-800">
                         Inspection Accepted
                     </p>
+
                     <p class="mt-1 text-sm text-green-700">
                         No corrective maintenance record was generated by this decision.
                     </p>
@@ -225,14 +276,16 @@
                     <p class="text-sm font-semibold text-red-800">
                         Corrective Maintenance Required
                     </p>
+
                     <p class="mt-1 text-sm text-red-700">
                         The administrator approved corrective maintenance for the selected findings.
                     </p>
                 </div>
             @endif
 
-            @if($canSubmit)
+            @if ($canSubmit)
                 <div class="mt-6 flex justify-end border-t border-gray-100 pt-5">
+
                     <form method="POST" action="{{ route('inspections.submit', $inspection) }}"
                         onsubmit="return confirm('Submit this inspection for administrator review?')">
 
@@ -247,639 +300,517 @@
 
                             Submit for Review
                         </button>
+
                     </form>
+
                 </div>
             @endif
 
         </section>
 
-        {{-- Inspection Information --}}
-        <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+        {{-- INSPECTION INFORMATION --}}
 
-            <h2 class="text-lg font-semibold text-gray-900">
-                Inspection Information
-            </h2>
+        <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
 
-            <p class="mt-1 text-sm text-gray-500">
-                General details recorded during the vehicle inspection.
-            </p>
-
-            <div class="mt-6 grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
-
-                <div>
-                    <p class="text-sm text-gray-500">Inspection Number</p>
-                    <p class="mt-1 font-semibold text-gray-900">
-                        {{ $inspection->inspection_no }}
-                    </p>
-                </div>
-
-                <div>
-                    <p class="text-sm text-gray-500">Vehicle</p>
-                    <p class="mt-1 font-medium text-gray-900">
-                        {{ $inspection->vehicle?->vehicle_code ?? '-' }}
-                        @if($inspection->vehicle?->name)
-                            — {{ $inspection->vehicle->name }}
-                        @endif
-                    </p>
-                </div>
-
-                <div>
-                    <p class="text-sm text-gray-500">Registration Number</p>
-                    <p class="mt-1 font-medium text-gray-900">
-                        {{ $inspection->vehicle?->registration_number ?: '-' }}
-                    </p>
-                </div>
-
-                <div>
-                    <p class="text-sm text-gray-500">Inspection Date</p>
-                    <p class="mt-1 font-medium text-gray-900">
-                        {{ $inspection->inspection_date?->format('d M Y') ?? '-' }}
-                    </p>
-                </div>
-
-                <div>
-                    <p class="text-sm text-gray-500">Inspection Type</p>
-                    <p class="mt-1 font-medium text-gray-900">
-                        {{ $type?->label() ?? str($typeValue)->replace('_', ' ')->title() }}
-                    </p>
-                </div>
-
-                <div>
-                    <p class="text-sm text-gray-500">Current Kilometers</p>
-                    <p class="mt-1 font-medium text-gray-900">
-                        {{ number_format($inspection->current_kilometers) }} km
-                    </p>
-                </div>
-
-                <div>
-                    <p class="text-sm text-gray-500">Inspector</p>
-                    <p class="mt-1 font-medium text-gray-900">
-                        {{ $inspection->inspector?->name ?? 'Unknown' }}
-                    </p>
-                </div>
-
-                <div>
-                    <p class="text-sm text-gray-500">Created At</p>
-                    <p class="mt-1 font-medium text-gray-900">
-                        {{ $inspection->created_at?->format('d M Y H:i') ?? '-' }}
-                    </p>
-                </div>
-
-                <div>
-                    <p class="text-sm text-gray-500">Last Updated</p>
-                    <p class="mt-1 font-medium text-gray-900">
-                        {{ $inspection->updated_at?->format('d M Y H:i') ?? '-' }}
-                    </p>
-                </div>
-
-            </div>
-
-            <div class="mt-6 border-t border-gray-100 pt-5">
-
-                <h3 class="text-sm font-semibold text-gray-900">
-                    General Remarks
+            <div class="border-b border-gray-200 px-5 py-4">
+                <h3 class="text-lg font-semibold text-gray-900">
+                    Inspection Information
                 </h3>
 
-                <p class="mt-2 whitespace-pre-line text-sm leading-relaxed text-gray-600">
-                    {{ $inspection->remark ?: 'No general remarks provided.' }}
+                <p class="mt-1 text-sm text-gray-500">
+                    Inspection details and information about the inspected asset.
                 </p>
+            </div>
+
+            <div class="space-y-6 p-5">
+
+                {{-- General Information --}}
+
+                <div>
+                    <h4 class="mb-3 text-sm font-semibold text-gray-700">
+                        General Information
+                    </h4>
+
+                    <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+
+                        <div>
+                            <p class="text-xs text-gray-500">Inspection Number</p>
+                            <p class="mt-1 text-sm font-medium text-gray-900">
+                                {{ $inspection->inspection_no }}
+                            </p>
+                        </div>
+
+                        <div>
+                            <p class="text-xs text-gray-500">Inspection Date</p>
+                            <p class="mt-1 text-sm font-medium text-gray-900">
+                                {{ $inspection->inspection_date?->format('d M Y') ?? '—' }}
+                            </p>
+                        </div>
+
+                        <div>
+                            <p class="text-xs text-gray-500">Inspection Type</p>
+                            <p class="mt-1 text-sm font-medium text-gray-900">
+                                {{ $typeValue ? str($typeValue)->replace('_', ' ')->title() : '—' }}
+                            </p>
+                        </div>
+
+                        <div>
+                            <p class="text-xs text-gray-500">Inspector</p>
+                            <p class="mt-1 text-sm font-medium text-gray-900">
+                                {{ $inspection->inspector?->name ?? '—' }}
+                            </p>
+                        </div>
+
+                        <div>
+                            <p class="text-xs text-gray-500">Asset Type</p>
+                            <p class="mt-1 text-sm font-medium text-gray-900">
+                                {{ $isVehicle ? 'Vehicle' : ($isCrane ? 'Crane' : '—') }}
+                            </p>
+                        </div>
+
+                    </div>
+                </div>
+
+                <div class="border-t border-gray-100"></div>
+
+                {{-- Vehicle Information --}}
+
+                @if ($isVehicle)
+
+                    <div>
+
+                        <div class="mb-4 flex items-center gap-2">
+                            <h4 class="text-sm font-semibold text-gray-700">
+                                Vehicle Information
+                            </h4>
+
+                            <span class="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700">
+                                Vehicle
+                            </span>
+                        </div>
+
+                        @if ($inspection->vehicle)
+                            <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Vehicle Code</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->vehicle->vehicle_code }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Vehicle Name</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->vehicle->name }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Registration Number</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->vehicle->registration_number ?: '—' }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Brand</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->vehicle->brand ?: '—' }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Model</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->vehicle->model ?: '—' }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Inspection Kilometer Reading</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ number_format($inspection->current_kilometers ?? 0) }} km
+                                    </p>
+                                </div>
+
+                            </div>
+                        @else
+                            <p class="text-sm text-red-600">
+                                The associated vehicle could not be found.
+                            </p>
+                        @endif
+
+                    </div>
+
+                    {{-- Crane Information --}}
+                @elseif($isCrane)
+                    <div>
+
+                        <div class="mb-4 flex items-center gap-2">
+                            <h4 class="text-sm font-semibold text-gray-700">
+                                Crane Information
+                            </h4>
+
+                            <span class="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
+                                Crane
+                            </span>
+                        </div>
+
+                        @if ($inspection->crane)
+                            <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Crane Code</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->crane->crane_code }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Crane Name</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->crane->crane_name }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Crane Type</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->crane->crane_type }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Manufacturer</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->crane->manufacturer ?: '—' }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Model</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->crane->model ?: '—' }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Serial Number</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->crane->serial_number ?: '—' }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Installation Date</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ $inspection->crane->installation_date?->format('d M Y') ?? '—' }}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">Crane Status</p>
+                                    <p class="mt-1 text-sm font-medium text-gray-900">
+                                        {{ ucfirst($inspection->crane->status ?? '—') }}
+                                    </p>
+                                </div>
+
+                            </div>
+                        @else
+                            <p class="text-sm text-red-600">
+                                The associated crane could not be found.
+                            </p>
+                        @endif
+
+                    </div>
+
+                @endif
+
+                {{-- General Remark --}}
+
+                <div class="border-t border-gray-100 pt-5">
+
+                    <p class="text-xs text-gray-500">
+                        General Remark
+                    </p>
+
+                    <p class="mt-1 whitespace-pre-line text-sm text-gray-800">
+                        {{ $inspection->remark ?: 'No remarks provided.' }}
+                    </p>
+
+                </div>
+
+                {{-- Timestamps --}}
+
+                <div class="border-t border-gray-100 pt-5">
+
+                    <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
+
+                        <div>
+                            <p class="text-xs text-gray-500">Created At</p>
+                            <p class="mt-1 text-sm text-gray-700">
+                                {{ $inspection->created_at?->format('d M Y, h:i A') ?? '—' }}
+                            </p>
+                        </div>
+
+                        <div>
+                            <p class="text-xs text-gray-500">Last Updated</p>
+                            <p class="mt-1 text-sm text-gray-700">
+                                {{ $inspection->updated_at?->format('d M Y, h:i A') ?? '—' }}
+                            </p>
+                        </div>
+
+                    </div>
+
+                </div>
 
             </div>
 
         </section>
 
+        {{-- INSPECTION CHECKLIST --}}
 
-{{-- Inspection Findings --}}
-<section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
 
-    {{-- Section Header --}}
-    <div class="border-b border-gray-100 px-5 py-5 sm:px-6">
+            <div class="border-b border-gray-100 px-5 py-5 sm:px-6">
 
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 
-            <div>
-                <h2 class="text-lg font-semibold tracking-tight text-gray-900">
-                    Inspection Findings
-                </h2>
+                    <div>
+                        <h2 class="text-lg font-semibold tracking-tight text-gray-900">
+                            Inspection Checklist
+                        </h2>
 
-                <p class="mt-1 text-sm text-gray-500">
-                    Defects and conditions identified during this inspection.
-                </p>
+                        <p class="mt-1 text-sm text-gray-500">
+                            Inspection responses recorded against each defect title.
+                        </p>
+                    </div>
+
+                    <span
+                        class="inline-flex w-fit items-center rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-600">
+                        {{ $inspection->checklistResults->count() }}
+                        {{ \Illuminate\Support\Str::plural('item', $inspection->checklistResults->count()) }}
+                    </span>
+
+                </div>
+
             </div>
 
-            <span class="inline-flex w-fit items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-600">
-                <svg class="h-3.5 w-3.5 text-gray-400" fill="none" viewBox="0 0 24 24"
-                    stroke="currentColor" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round"
-                        d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z" />
-                </svg>
+            <div class="space-y-6 p-5 sm:p-6">
 
-                {{ $inspection->findings->count() }}
-                {{ \Illuminate\Support\Str::plural('finding', $inspection->findings->count()) }}
-            </span>
+                @php
+                    $checklistGroups = $inspection->checklistResults
+                        ->sortBy('title_snapshot')
+                        ->groupBy('defect_type_id');
+                @endphp
 
-        </div>
+                @forelse($checklistGroups as $groupResults)
 
-    </div>
+                    @php
+                        $defectType = $groupResults->first()->defectType;
+                    @endphp
 
-    {{-- Findings List --}}
-    <div class="space-y-4 p-5 sm:p-6">
+                    <div class="overflow-hidden rounded-xl border border-gray-200">
 
-        @forelse($inspection->findings as $index => $finding)
+                        {{-- Defect Type Header --}}
 
-            @php
-                $severity = $finding->severity;
+                        <div
+                            class="flex flex-col gap-2 border-b border-gray-200 bg-gray-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
 
-                $severityValue = $severity instanceof \BackedEnum
-                    ? $severity->value
-                    : $severity;
+                            <div>
+                                <h3 class="text-sm font-semibold text-gray-900">
+                                    {{ $defectType?->name ?? 'Previously Recorded Defect Type' }}
+                                </h3>
 
-                $sourceValue = $finding->defect_source;
-
-                $isMaintenanceRequired = $finding->requires_maintenance;
-
-                $sourceLabel = str($sourceValue)->replace('_', ' ')->title();
-
-                $sourceBadge = $finding->assetDefect
-                    ? $sourceLabel . ' · Defect #' . $finding->assetDefect->id
-                    : $sourceLabel;
-
-                $findingPanelId = 'finding-details-' . $finding->id;
-            @endphp
-
-            <article
-                x-data="{ expanded: false }"
-                class="overflow-hidden rounded-xl border border-gray-200 bg-white transition-all duration-200 hover:border-gray-300"
-            >
-
-                {{-- Finding Header / Accordion Trigger --}}
-                <button
-                    type="button"
-                    @click="expanded = !expanded"
-                    :aria-expanded="expanded.toString()"
-                    aria-controls="{{ $findingPanelId }}"
-                    class="group flex w-full items-start justify-between gap-4 p-4 text-left transition-colors duration-200 hover:bg-gray-50/70 sm:p-5"
-                >
-
-                    {{-- Finding Information --}}
-                    <div class="min-w-0 flex-1">
-
-                        {{-- Finding Type --}}
-                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-
-                            <span class="text-xs font-semibold uppercase tracking-wider text-gray-400">
-                                Finding {{ $index + 1 }}
-                            </span>
-
-                            <span class="text-gray-300">·</span>
+                                <p class="mt-0.5 text-xs text-gray-500">
+                                    Inspection checklist responses
+                                </p>
+                            </div>
 
                             <span class="text-xs font-medium text-gray-500">
-                                {{ $finding->defectType?->name ?? 'Unknown defect type' }}
+                                {{ $groupResults->count() }}
+                                {{ \Illuminate\Support\Str::plural('response', $groupResults->count()) }}
                             </span>
 
                         </div>
 
-                        {{-- Finding Title --}}
-                        <h3 class="mt-1.5 break-words text-sm font-semibold leading-6 text-gray-900 transition-colors group-hover:text-indigo-700 sm:text-base">
-                            {{ $finding->title ?? 'Pending defect creation' }}
-                        </h3>
-
-                        {{-- Finding Status Badges --}}
-                        <div class="mt-2.5 flex flex-wrap items-center gap-2">
-
-                            {{-- Severity --}}
-                            <span @class([
-                                'inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold',
-                                'bg-emerald-50 text-emerald-700' => $severityValue === 'low',
-                                'bg-amber-50 text-amber-800' => $severityValue === 'medium',
-                                'bg-orange-50 text-orange-800' => $severityValue === 'high',
-                                'bg-red-50 text-red-700' => $severityValue === 'critical',
-                                'bg-gray-100 text-gray-600' => !$severityValue,
-                            ])>
-                                {{ $severityValue ? str($severityValue)->title() : 'Not specified' }}
-                            </span>
-
-                            {{-- Maintenance Requirement --}}
-                            @if($isMaintenanceRequired)
+                        {{-- Checklist Table --}}
 
-                                <span class="inline-flex items-center rounded-md bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">
-                                    Requires Maintenance
-                                </span>
+                        <div class="overflow-x-auto">
 
-                            @else
+                            <table class="w-full min-w-[760px] text-left">
 
-                                <span class="inline-flex items-center rounded-md bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-600">
-                                    Observation Only
-                                </span>
+                                <thead class="bg-white">
 
-                            @endif
+                                    <tr class="border-b border-gray-100">
 
-                            {{-- Finding Source --}}
-                            <span class="inline-flex items-center rounded-md bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
-                                {{ $sourceBadge }}
-                            </span>
+                                        <th class="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                            Defect Title
+                                        </th>
 
-                        </div>
+                                        <th class="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                            Result
+                                        </th>
 
-                    </div>
+                                        @if ($isVehicle)
+                                            <th
+                                                class="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                                Left
+                                            </th>
 
-                    {{-- Accordion Chevron --}}
-                    <div class="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 transition-colors duration-200 group-hover:bg-gray-100 group-hover:text-gray-700">
+                                            <th
+                                                class="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                                Right
+                                            </th>
+                                        @elseif($isCrane)
+                                            <th
+                                                class="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                                Correct
+                                            </th>
 
-                        <svg
-                            class="h-5 w-5 transition-transform duration-200"
-                            :class="{ 'rotate-180': expanded }"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            stroke-width="1.8"
-                        >
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="m19 9-7 7-7-7" />
-                        </svg>
+                                            <th
+                                                class="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                                Incorrect
+                                            </th>
+                                        @endif
 
-                    </div>
+                                        <th class="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                            Inspector Note
+                                        </th>
 
-                </button>
+                                    </tr>
 
-                {{-- Collapsible Finding Details --}}
-                <div
-                    id="{{ $findingPanelId }}"
-                    x-cloak
-                    x-show="expanded"
-                    x-collapse
-                    class="border-t border-gray-100"
-                >
+                                </thead>
 
-                    <div class="space-y-6 bg-gray-50/40 p-4 sm:p-5">
+                                <tbody class="divide-y divide-gray-100">
 
-                        {{-- 01. Condition Assessment --}}
-                        <section class="space-y-3">
+                                    @foreach ($groupResults as $result)
+                                        @php
+                                            $resultCode = $result->result_code;
 
-                            {{-- Section Heading --}}
-                            <div class="flex items-center gap-2.5">
+                                            $firstResponse = $isVehicle ? $result->is_left : $result->is_correct;
 
-                                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-                                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24"
-                                        stroke="currentColor" stroke-width="1.8">
-                                        <path stroke-linecap="round" stroke-linejoin="round"
-                                            d="M2.25 12s3.5-7 9.75-7 9.75 7 9.75 7-3.5 7-9.75 7-9.75-7-9.75-7Z" />
-                                        <circle cx="12" cy="12" r="3" />
-                                    </svg>
-                                </div>
+                                            $secondResponse = $isVehicle ? $result->is_right : $result->is_incorrect;
+                                        @endphp
 
-                                <div>
-                                    <h4 class="text-sm font-semibold text-gray-900">
-                                        Condition Assessment
-                                    </h4>
+                                        <tr class="transition-colors hover:bg-gray-50/70">
 
-                                    <p class="mt-0.5 text-xs text-gray-500">
-                                        Condition observed during inspection.
-                                    </p>
-                                </div>
-
-                            </div>
-
-                            <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-
-                                {{-- Observed Condition --}}
-                                <div class="rounded-lg border border-gray-200 bg-white p-4">
-
-                                    <div class="mb-2 flex items-center gap-2">
-
-                                        <span class="h-1.5 w-1.5 rounded-full bg-blue-500"></span>
-
-                                        <h5 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                                            Observed Condition
-                                        </h5>
-
-                                    </div>
-
-                                    <p class="whitespace-pre-line text-sm leading-6 text-gray-700">
-                                        {{ $finding->before_description ?: 'No observed condition recorded.' }}
-                                    </p>
-
-                                </div>
-
-                                {{-- Defect Description --}}
-                                <div class="rounded-lg border border-gray-200 bg-white p-4">
-
-                                    <div class="mb-2 flex items-center gap-2">
-
-                                        <span class="h-1.5 w-1.5 rounded-full bg-orange-500"></span>
-
-                                        <h5 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                                            Defect Description
-                                        </h5>
-
-                                    </div>
-
-                                    <p class="whitespace-pre-line text-sm leading-6 text-gray-700">
-                                        {{ $finding->description ?: 'No additional description provided.' }}
-                                    </p>
-
-                                </div>
-
-                            </div>
-
-                        </section>
-
-                        {{-- 02. Inspector Assessment --}}
-                        @if($finding->recommendation || $finding->inspector_note)
-
-                            <section class="space-y-3">
-
-                                {{-- Section Heading --}}
-                                <div class="flex items-center gap-2.5">
-
-                                    <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-                                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24"
-                                            stroke="currentColor" stroke-width="1.8">
-                                            <path stroke-linecap="round" stroke-linejoin="round"
-                                                d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z" />
-                                        </svg>
-                                    </div>
-
-                                    <div>
-                                        <h4 class="text-sm font-semibold text-gray-900">
-                                            Inspector Assessment
-                                        </h4>
-
-                                        <p class="mt-0.5 text-xs text-gray-500">
-                                            Recommendations and additional observations.
-                                        </p>
-                                    </div>
-
-                                </div>
-
-                                <div class="space-y-3">
-
-                                    {{-- Recommendation --}}
-                                    @if($finding->recommendation)
-
-                                        <div class="rounded-lg border border-gray-200 border-l-2 border-l-indigo-400 bg-white p-4">
-
-                                            <div class="mb-2 flex items-center gap-2">
-
-                                                <svg class="h-4 w-4 shrink-0 text-indigo-500"
-                                                    fill="none" viewBox="0 0 24 24"
-                                                    stroke="currentColor" stroke-width="1.8">
-                                                    <path stroke-linecap="round" stroke-linejoin="round"
-                                                        d="M12 18v-5.25m0 0a6 6 0 0 0 6-6 6 6 0 0 0-12 0 6 6 0 0 0 6 6Zm-3 8.25h6" />
-                                                </svg>
-
-                                                <h5 class="text-xs font-semibold uppercase tracking-wide text-gray-600">
-                                                    Recommendation
-                                                </h5>
-
-                                            </div>
-
-                                            <p class="whitespace-pre-line text-sm leading-6 text-gray-700">
-                                                {{ $finding->recommendation }}
-                                            </p>
-
-                                        </div>
-
-                                    @endif
-
-                                    {{-- Inspector Notes --}}
-                                    @if($finding->inspector_note)
-
-                                        <div class="rounded-lg border border-gray-200 bg-white p-4">
-
-                                            <div class="mb-2 flex items-center gap-2">
-
-                                                <svg class="h-4 w-4 shrink-0 text-gray-400"
-                                                    fill="none" viewBox="0 0 24 24"
-                                                    stroke="currentColor" stroke-width="1.8">
-                                                    <path stroke-linecap="round" stroke-linejoin="round"
-                                                        d="M8 10h8m-8 4h5m-9 6 3.5-3.5H18a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v15Z" />
-                                                </svg>
-
-                                                <h5 class="text-xs font-semibold uppercase tracking-wide text-gray-600">
-                                                    Inspector Notes
-                                                </h5>
-
-                                            </div>
-
-                                            <p class="whitespace-pre-line text-sm leading-6 text-gray-700">
-                                                {{ $finding->inspector_note }}
-                                            </p>
-
-                                        </div>
-
-                                    @endif
-
-                                </div>
-
-                            </section>
-
-                        @endif
-
-                        {{-- 03. Recurrence Information --}}
-                        <!-- @if($finding->previousDefect)
-
-                            <section>
-
-                                <div class="rounded-lg border border-amber-200/80 bg-amber-50/50 p-4">
-
-                                    <div class="flex items-start gap-3">
-
-                                        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
-
-                                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24"
-                                                stroke="currentColor" stroke-width="1.8">
-                                                <path stroke-linecap="round" stroke-linejoin="round"
-                                                    d="M4.5 15.75a7.5 7.5 0 0 0 12.2 2.9l2.05-2.05M19.5 8.25a7.5 7.5 0 0 0-12.2-2.9L5.25 7.4m0 0V3.75m0 3.65H8.9m11.1 8.85V12.6m0 3.65h-3.65" />
-                                            </svg>
-
-                                        </div>
-
-                                        <div class="min-w-0 flex-1">
-
-                                            <h4 class="text-sm font-semibold text-gray-900">
-                                                Recurring Defect
-                                            </h4>
-
-                                            <p class="mt-1 text-sm leading-6 text-gray-600">
-                                                This finding is associated with a previously recorded defect.
-                                            </p>
-
-                                            <div class="mt-3 rounded-lg border border-gray-200 bg-white p-3">
-
-                                                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                                                    Previous Defect
+                                            {{-- Defect Title --}}
+                                            <td class="px-4 py-3.5">
+                                                <p class="text-sm font-medium text-gray-900">
+                                                    {{ $result->title_snapshot }}
                                                 </p>
+                                            </td>
 
-                                                <p class="mt-1 break-words text-sm font-semibold text-gray-900">
-                                                    {{ $finding->previousDefect->title }}
+                                            {{-- Result --}}
+                                            <td class="whitespace-nowrap px-4 py-3.5">
+                                                <span @class([
+                                                    'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold',
+                                                    $resultStyles[$resultCode] ?? 'border-gray-200 bg-gray-50 text-gray-600',
+                                                ])>
+                                                    {{ $resultCode }}
+
+                                                    <span class="font-medium">
+                                                        {{ $resultDescriptions[$resultCode] ?? 'Unknown' }}
+                                                    </span>
+                                                </span>
+                                            </td>
+
+                                            @if ($isVehicle)
+                                                {{-- Vehicle: Left / Right --}}
+                                                <td class="px-4 py-3 text-center">
+                                                    @if ($result->is_left === true)
+                                                        <span class="font-bold text-green-600">✓</span>
+                                                    @elseif ($result->is_left === false)
+                                                        <span class="font-bold text-red-600">✕</span>
+                                                    @else
+                                                        <span class="text-gray-400">—</span>
+                                                    @endif
+                                                </td>
+
+                                                <td class="px-4 py-3 text-center">
+                                                    @if ($result->is_right === true)
+                                                        <span class="font-bold text-green-600">✓</span>
+                                                    @elseif ($result->is_right === false)
+                                                        <span class="font-bold text-red-600">✕</span>
+                                                    @else
+                                                        <span class="text-gray-400">—</span>
+                                                    @endif
+                                                </td>
+                                            @elseif ($isCrane)
+                                                {{-- Crane: Correct / Incorrect --}}
+                                                <td class="px-4 py-3 text-center">
+                                                    @if ($result->is_correct === true)
+                                                        <span
+                                                            class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-green-100 font-bold text-green-700">
+                                                            ✓
+                                                        </span>
+                                                    @endif
+                                                </td>
+
+                                                <td class="px-4 py-3 text-center">
+                                                    @if ($result->is_incorrect === true)
+                                                        <span
+                                                            class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-red-100 font-bold text-red-700">
+                                                            ✓
+                                                        </span>
+                                                    @endif
+                                                </td>
+                                            @endif
+
+                                            {{-- Inspector Note --}}
+                                            <td class="px-4 py-3.5">
+                                                <p class="max-w-xs whitespace-pre-line break-words text-sm text-gray-600">
+                                                    {{ $result->note ?: '—' }}
                                                 </p>
+                                            </td>
 
-                                                <p class="mt-1 text-xs text-gray-500">
-                                                    Defect ID: #{{ $finding->previousDefect->id }}
-                                                </p>
-
-                                            </div>
-
-                                        </div>
-
-                                    </div>
-
-                                </div>
-
-                            </section>
-
-                        @endif -->
-
-                        {{-- 04. Inspection Photographs --}}
-                        <section class="border-t border-gray-200 pt-5">
-
-                            <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-
-                                <div class="flex items-center gap-2.5">
-
-                                    <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-600">
-
-                                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24"
-                                            stroke="currentColor" stroke-width="1.8">
-                                            <rect x="3" y="3" width="18" height="18" rx="2" />
-                                            <circle cx="8.5" cy="8.5" r="1.5" />
-                                            <path stroke-linecap="round" stroke-linejoin="round"
-                                                d="m21 15-5-5L5 21" />
-                                        </svg>
-
-                                    </div>
-
-                                    <div>
-                                        <h4 class="text-sm font-semibold text-gray-900">
-                                            Inspection Photographs
-                                        </h4>
-
-                                        <p class="mt-0.5 text-xs text-gray-500">
-                                            Visual evidence captured during inspection.
-                                        </p>
-                                    </div>
-
-                                </div>
-
-                                <span class="text-xs font-medium text-gray-500">
-                                    {{ $finding->attachments->count() }} / 5 photos
-                                </span>
-
-                            </div>
-
-                            @if($finding->attachments->isNotEmpty())
-
-                                <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-
-                                    @foreach($finding->attachments as $attachment)
-
-                                        <a
-                                            href="{{ asset('storage/' . $attachment->file_path) }}"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            class="group overflow-hidden rounded-lg border border-gray-200 bg-white transition duration-200 hover:border-indigo-300 hover:shadow-sm"
-                                        >
-
-                                            <div class="overflow-hidden bg-gray-100">
-
-                                                <img
-                                                    src="{{ asset('storage/' . $attachment->file_path) }}"
-                                                    alt="{{ $attachment->file_name }}"
-                                                    loading="lazy"
-                                                    class="aspect-[4/3] w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                                                >
-
-                                            </div>
-
-                                            <div class="p-2.5">
-
-                                                <p class="truncate text-xs font-medium text-gray-700 group-hover:text-indigo-700">
-                                                    {{ $attachment->file_name }}
-                                                </p>
-
-                                                <p class="mt-1 text-[11px] text-gray-400">
-                                                    {{ number_format(($attachment->file_size ?? 0) / 1024, 1) }} KB
-                                                </p>
-
-                                            </div>
-
-                                        </a>
-
+                                        </tr>
                                     @endforeach
 
-                                </div>
+                                </tbody>
 
-                            @else
+                            </table>
 
-                                <div class="rounded-lg border border-dashed border-gray-300 bg-white px-4 py-7 text-center">
-
-                                    <div class="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-gray-100 text-gray-400">
-
-                                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24"
-                                            stroke="currentColor" stroke-width="1.8">
-                                            <rect x="3" y="3" width="18" height="18" rx="2" />
-                                            <path stroke-linecap="round" stroke-linejoin="round"
-                                                d="m8 14 2-2 3 3 2-2 3 3" />
-                                        </svg>
-
-                                    </div>
-
-                                    <p class="mt-2 text-sm font-medium text-gray-600">
-                                        No photographs attached
-                                    </p>
-
-                                    <p class="mt-1 text-xs text-gray-400">
-                                        No visual evidence was uploaded for this finding.
-                                    </p>
-
-                                </div>
-
-                            @endif
-
-                        </section>
+                        </div>
 
                     </div>
 
-                </div>
+                @empty
 
-            </article>
+                    <div class="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-5 py-10 text-center">
 
-        @empty
+                        <div
+                            class="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-white text-gray-400 shadow-sm">
 
-            {{-- Empty State --}}
-            <div class="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-5 py-10 text-center">
+                            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round"
+                                    d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z" />
+                            </svg>
 
-                <div class="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-white text-gray-400 shadow-sm">
+                        </div>
 
-                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24"
-                        stroke="currentColor" stroke-width="1.8">
-                        <path stroke-linecap="round" stroke-linejoin="round"
-                            d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z" />
-                    </svg>
+                        <h3 class="mt-3 text-sm font-semibold text-gray-800">
+                            No checklist results recorded
+                        </h3>
 
-                </div>
+                        <p class="mt-1 text-sm text-gray-500">
+                            No checklist responses have been recorded for this inspection.
+                        </p>
 
-                <h3 class="mt-3 text-sm font-semibold text-gray-800">
-                    No findings recorded
-                </h3>
+                    </div>
 
-                <p class="mt-1 text-sm text-gray-500">
-                    No defects or abnormal conditions were identified during this inspection.
-                </p>
+                @endforelse
 
             </div>
 
-        @endforelse
+        </section>
 
-    </div>
+        {{-- ADMINISTRATOR REVIEW --}}
 
-</section>
-
-
-
-        {{-- Administrator Review Panel --}}
-        @if($canReview && $isSubmitted)
+        @if ($canReview && $isSubmitted)
 
             <section class="overflow-hidden rounded-xl border border-indigo-200 bg-white shadow-sm">
 
@@ -889,10 +820,13 @@
 
                         <div
                             class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-sm">
-                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round"
                                     d="m9 12 2 2 4-4m6 2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
                             </svg>
+
                         </div>
 
                         <div>
@@ -911,14 +845,13 @@
 
                 <div class="p-5 sm:p-6">
 
-                    <form method="POST" action="{{ route('inspections.review', $inspection) }}"
-                        x-data="{ decision: 'accepted' }"
+                    <form method="POST" action="{{ route('inspections.review', $inspection) }}" x-data="{ decision: 'accepted' }"
                         onsubmit="return confirm('Are you sure you want to record this review decision?')">
 
                         @csrf
 
-                        {{-- Decision --}}
                         <div>
+
                             <label for="decision" class="mb-2 block text-sm font-semibold text-gray-800">
                                 Review Decision
                             </label>
@@ -930,7 +863,7 @@
                                     Accept Inspection
                                 </option>
 
-                                @if($maintenanceFindingCount > 0)
+                                @if ($maintenanceFindingCount > 0)
                                     <option value="maintenance_required">
                                         Maintenance Required
                                     </option>
@@ -941,9 +874,11 @@
                                 </option>
 
                             </select>
+
                         </div>
 
-                        {{-- Maintenance information --}}
+                        {{-- Maintenance Information --}}
+
                         <div x-show="decision === 'maintenance_required'" x-cloak
                             class="mt-4 rounded-lg border border-red-200 bg-red-50 p-4">
 
@@ -958,7 +893,8 @@
 
                         </div>
 
-                        {{-- Return information --}}
+                        {{-- Return Information --}}
+
                         <div x-show="decision === 'returned'" x-cloak
                             class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
 
@@ -974,20 +910,27 @@
                         </div>
 
                         {{-- Review Remark --}}
+
                         <div class="mt-5">
 
                             <label for="review_remark" class="mb-2 block text-sm font-semibold text-gray-800">
+
                                 Review Remarks
-                                <span class="font-normal text-gray-400">(Required when returning)</span>
+
+                                <span class="font-normal text-gray-400">
+                                    (Required when returning)
+                                </span>
+
                             </label>
 
-                            <textarea name="remark" id="review_remark" rows="4" maxlength="5000"
-                                :required="decision === 'returned'" placeholder="Enter your review comments or instructions..."
+                            <textarea name="remark" id="review_remark" rows="4" maxlength="5000" :required="decision === 'returned'"
+                                placeholder="Enter your review comments or instructions..."
                                 class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"></textarea>
 
                         </div>
 
-                        {{-- Submit --}}
+                        {{-- Actions --}}
+
                         <div class="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
 
                             <button type="reset" @click="decision = 'accepted'"
@@ -1010,7 +953,8 @@
 
         @endif
 
-        {{-- Review History --}}
+        {{-- REVIEW HISTORY --}}
+
         <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
 
             <h2 class="text-lg font-semibold text-gray-900">
@@ -1024,13 +968,10 @@
             <div class="mt-6 space-y-5">
 
                 @forelse($inspection->reviews->sortBy('reviewed_at') as $review)
-
                     @php
                         $decision = $review->decision;
 
-                        $decisionValue = $decision instanceof \BackedEnum
-                            ? $decision->value
-                            : $decision;
+                        $decisionValue = $decision instanceof \BackedEnum ? $decision->value : $decision;
                     @endphp
 
                     <div class="flex gap-3">
@@ -1044,17 +985,20 @@
                                 'bg-red-50 text-red-700' => $decisionValue === 'maintenance_required',
                             ])>
 
-                                @if($decisionValue === 'returned')
-                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                @if ($decisionValue === 'returned')
+                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                        stroke-width="1.8">
                                         <path stroke-linecap="round" stroke-linejoin="round"
                                             d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-2" />
                                     </svg>
                                 @elseif($decisionValue === 'accepted')
-                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                        stroke-width="1.8">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="m5 12 4 4L19 6" />
                                     </svg>
                                 @else
-                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                        stroke-width="1.8">
                                         <path stroke-linecap="round" stroke-linejoin="round"
                                             d="M12 9v3m0 4h.01M10.3 3.8 1.9 18.3A2 2 0 0 0 3.6 21h16.8a2 2 0 0 0 1.7-2.7L13.7 3.8a2 2 0 0 0-3.4 0Z" />
                                     </svg>
@@ -1062,7 +1006,7 @@
 
                             </div>
 
-                            @unless($loop->last)
+                            @unless ($loop->last)
                                 <div class="mt-2 h-full w-px bg-gray-200"></div>
                             @endunless
 
@@ -1112,6 +1056,7 @@
                 @empty
 
                     <div class="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-7 text-center">
+
                         <p class="text-sm font-medium text-gray-700">
                             No review history yet
                         </p>
@@ -1119,31 +1064,36 @@
                         <p class="mt-1 text-sm text-gray-500">
                             Review decisions will appear here after an administrator reviews this inspection.
                         </p>
-                    </div>
 
+                    </div>
                 @endforelse
 
             </div>
 
         </section>
 
-        {{-- Generated Maintenance Record --}}
-        @if($inspection->maintenanceRecord)
+        {{-- GENERATED MAINTENANCE RECORD --}}
 
+        @if ($inspection->maintenanceRecord)
             <section class="rounded-xl border border-green-200 bg-white p-5 shadow-sm sm:p-6">
 
                 <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 
                     <div class="flex items-start gap-3">
 
-                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-green-50 text-green-700">
-                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <div
+                            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-green-50 text-green-700">
+
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
+                                stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round"
                                     d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z" />
                             </svg>
+
                         </div>
 
                         <div>
+
                             <h2 class="font-semibold text-gray-900">
                                 Generated Corrective Maintenance
                             </h2>
@@ -1156,13 +1106,19 @@
                                 {{ $inspection->maintenanceRecord->title }}
                             </p>
 
+                            @php
+                                $maintenanceStatus = $inspection->maintenanceRecord->status;
+
+                                $maintenanceStatusValue =
+                                    $maintenanceStatus instanceof \BackedEnum
+                                        ? $maintenanceStatus->value
+                                        : $maintenanceStatus;
+                            @endphp
+
                             <p class="mt-1 text-xs text-gray-500">
-                                {{ str($inspection->maintenanceRecord->status instanceof \BackedEnum
-                ? $inspection->maintenanceRecord->status->value
-                : $inspection->maintenanceRecord->status)
-                ->replace('_', ' ')
-                ->title() }}
+                                {{ str($maintenanceStatusValue)->replace('_', ' ')->title() }}
                             </p>
+
                         </div>
 
                     </div>
@@ -1175,7 +1131,6 @@
                 </div>
 
             </section>
-
         @endif
 
     </div>

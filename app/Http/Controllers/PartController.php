@@ -3,7 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Part;
+use App\Models\PartCategory;
+use App\Models\PartType;
+use App\Models\PartUnit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -11,15 +15,34 @@ class PartController extends Controller
 {
     public function index(Request $request): View
     {
-        $search = $request->input('search', '');
+        $search = trim($request->input('search', ''));
         $status = $request->input('status', '');
 
         $parts = Part::query()
-            ->when($search, function ($query, $search) {
+            ->with([
+                'category:id,name,is_active',
+                'partUnit:id,name,abbreviation,is_active',
+                'partType:id,name,is_active',
+            ])
+            ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($q) use ($search) {
                     $q->where('name', 'like', "%{$search}%")
                         ->orWhere('part_code', 'like', "%{$search}%")
-                        ->orWhere('category', 'like', "%{$search}%");
+                        ->orWhere('barcode', 'like', "%{$search}%")
+                        ->orWhereHas('category', function ($categoryQuery) use ($search) {
+                            $categoryQuery->where(
+                                'name',
+                                'like',
+                                "%{$search}%"
+                            );
+                        })
+                        ->orWhereHas('partType', function ($typeQuery) use ($search) {
+                            $typeQuery->where('name', 'like', "%{$search}%");
+                        })
+                        ->orWhereHas('partUnit', function ($unitQuery) use ($search) {
+                            $unitQuery->where('name', 'like', "%{$search}%")
+                                ->orWhere('abbreviation', 'like', "%{$search}%");
+                        });
                 });
             })
             ->when($status === 'active', function ($query) {
@@ -32,7 +55,6 @@ class PartController extends Controller
             ->paginate(10)
             ->withQueryString();
 
-        // AJAX: Return only the table.
         if ($request->ajax()) {
             return view('parts.partials.table', compact('parts'));
         }
@@ -50,16 +72,19 @@ class PartController extends Controller
             request('return_to')
         );
 
-        return view('parts.create', compact('returnTo'));
+        return view('parts.create', [
+            ...$this->getPartFormOptions(),
+            'returnTo' => $returnTo,
+        ]);
     }
 
     public function store(Request $request)
     {
-        $data = $this->validatePart($request);
-
         $request->validate([
             'return_to' => ['nullable', 'string', 'max:2048'],
         ]);
+
+        $data = $this->validatePart($request);
 
         $part = Part::create([
             ...$data,
@@ -79,19 +104,56 @@ class PartController extends Controller
 
     public function edit(Part $part)
     {
-        return view('parts.edit', compact('part'));
+        $part->load('attachments');
+        return view('parts.edit', [
+            'part' => $part,
+            ...$this->getPartFormOptions($part),
+        ]);
     }
 
     public function update(Request $request, Part $part)
     {
         $data = $this->validatePart($request, $part);
 
-        // Do not allow editing is_active through this form.
+        // is_active is managed separately through toggleActive().
+        // stock_quantity is managed by inventory transactions.
         $part->update($data);
 
         return redirect()
             ->route('parts.index')
             ->with('success', 'Spare part updated successfully.');
+    }
+
+    public function show(Part $part): View
+    {
+        $part->load([
+            'category:id,name',
+            'partUnit:id,name,abbreviation',
+            'partType:id,name',
+            'attachments',
+            'maintenanceParts.maintenanceRecord.vehicle:id,vehicle_code',
+        ]);
+
+        $stock = DB::table('inventory_fifo_layers')
+            ->where('part_id', $part->id)
+            ->where('remaining_quantity', '>', 0)
+            ->selectRaw('COALESCE(SUM(remaining_quantity), 0) AS total_quantity')
+            ->selectRaw(
+                'COALESCE(SUM(remaining_quantity * unit_cost), 0) AS stock_value'
+            )
+            ->first();
+
+        $part->setAttribute(
+            'total_quantity',
+            (float) ($stock->total_quantity ?? 0)
+        );
+
+        $part->setAttribute(
+            'stock_value',
+            (float) ($stock->stock_value ?? 0)
+        );
+
+        return view('parts.show', compact('part'));
     }
 
     public function toggleActive(Part $part)
@@ -103,8 +165,8 @@ class PartController extends Controller
         return back()->with(
             'success',
             $part->is_active
-            ? 'Spare part activated successfully.'
-            : 'Spare part deactivated successfully.'
+                ? 'Spare part activated successfully.'
+                : 'Spare part deactivated successfully.'
         );
     }
 
@@ -112,31 +174,72 @@ class PartController extends Controller
         Request $request,
         ?Part $part = null
     ): array {
-        return $request->validate([
-            'part_code' => [
-                'nullable',
-                'string',
-                'max:100',
-                Rule::unique('parts', 'part_code')
-                    ->ignore($part?->id),
-            ],
+        $activeOrCurrent = function (string $table, ?int $currentId = null) {
+            return Rule::exists($table, 'id')
+                ->where(function ($query) use ($currentId) {
+                    $query->where('is_active', true);
 
+                    if ($currentId !== null) {
+                        $query->orWhere('id', $currentId);
+                    }
+                });
+        };
+
+        $partCodeUnique = Rule::unique('parts', 'part_code');
+
+        $barcodeUnique = Rule::unique('parts', 'barcode');
+
+        if ($part) {
+            $partCodeUnique->ignore($part->id);
+            $barcodeUnique->ignore($part->id);
+        }
+
+        return $request->validate([
             'name' => [
                 'required',
                 'string',
-                'max:255',
+                'max:150',
             ],
 
-            'category' => [
-                'nullable',
-                'string',
-                'max:100',
-            ],
-
-            'unit' => [
+            'part_code' => [
                 'required',
                 'string',
                 'max:50',
+                $partCodeUnique,
+            ],
+
+            'barcode' => [
+                'nullable',
+                'string',
+                'max:100',
+                $barcodeUnique,
+            ],
+
+            'category_id' => [
+                'nullable',
+                'integer',
+                $activeOrCurrent(
+                    'part_categories',
+                    $part?->category_id
+                ),
+            ],
+
+            'unit_id' => [
+                'required',
+                'integer',
+                $activeOrCurrent(
+                    'part_units',
+                    $part?->unit_id
+                ),
+            ],
+
+            'part_type_id' => [
+                'required',
+                'integer',
+                $activeOrCurrent(
+                    'part_types',
+                    $part?->part_type_id
+                ),
             ],
 
             'default_unit_cost' => [
@@ -145,17 +248,27 @@ class PartController extends Controller
                 'min:0',
             ],
 
-            'stock_quantity' => [
+            'default_sale_price' => [
                 'required',
-                'integer',
+                'numeric',
                 'min:0',
+            ],
+
+            'is_stock_tracked' => [
+                'required',
+                'boolean',
             ],
 
             'notes' => [
                 'nullable',
                 'string',
-                'max:2000',
             ],
+        ], [
+            'part_code.unique' => 'This part code is already in use.',
+            'barcode.unique' => 'This barcode is already assigned to another part.',
+            'category_id.exists' => 'The selected category is unavailable.',
+            'unit_id.exists' => 'The selected unit is unavailable.',
+            'part_type_id.exists' => 'The selected part type is unavailable.',
         ]);
     }
 
@@ -171,5 +284,65 @@ class PartController extends Controller
         }
 
         return route('parts.index');
+    }
+
+    private function getPartFormOptions(?Part $part = null): array
+    {
+        $categories = PartCategory::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $units = PartUnit::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'abbreviation']);
+
+        $partTypes = PartType::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        // Retain the currently assigned master records when inactive.
+        if ($part) {
+            if (
+                $part->category_id &&
+                !$categories->contains('id', $part->category_id)
+            ) {
+                $currentCategory = PartCategory::find($part->category_id);
+
+                if ($currentCategory) {
+                    $categories->push($currentCategory);
+                }
+            }
+
+            if (
+                $part->unit_id &&
+                !$units->contains('id', $part->unit_id)
+            ) {
+                $currentUnit = PartUnit::find($part->unit_id);
+
+                if ($currentUnit) {
+                    $units->push($currentUnit);
+                }
+            }
+
+            if (
+                $part->part_type_id &&
+                !$partTypes->contains('id', $part->part_type_id)
+            ) {
+                $currentPartType = PartType::find($part->part_type_id);
+
+                if ($currentPartType) {
+                    $partTypes->push($currentPartType);
+                }
+            }
+        }
+
+        return compact(
+            'categories',
+            'units',
+            'partTypes'
+        );
     }
 }

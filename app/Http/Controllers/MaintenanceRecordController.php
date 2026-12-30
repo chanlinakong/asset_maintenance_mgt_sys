@@ -22,11 +22,15 @@ use Illuminate\Support\Facades\DB;
 use App\Models\MaintenanceRecordDefect;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use App\Models\Warehouse;
 
 class MaintenanceRecordController extends Controller
 {
+
     public function index(Request $request): View
     {
+        // 1. Read filter values
+
         $search = $request->string('search')->trim()->toString();
 
         $status = $request->string('status')->trim()->toString();
@@ -41,104 +45,190 @@ class MaintenanceRecordController extends Controller
 
         $to = $request->input('to');
 
-        $maintenanceRecords = MaintenanceRecord::query()
-            ->with('vehicle')
 
-            ->when($search, function ($query) use ($search) {
-                $query->where(function ($query) use ($search) {
-                    $query->where('title', 'like', "%{$search}%")
-                        ->orWhere(
-                            'description',
-                            'like',
-                            "%{$search}%"
-                        )
-                        ->orWhere(
-                            'service_provider',
-                            'like',
-                            "%{$search}%"
-                        )
-                        ->orWhereHas('vehicle', function ($query) use ($search) {
-                            $query->where(
-                                'vehicle_code',
-                                'like',
-                                "%{$search}%"
-                            )
-                                ->orWhere(
-                                    'name',
-                                    'like',
-                                    "%{$search}%"
-                                );
-                        });
-                });
-            })
+        // 2. Vehicle maintenance records only
 
-            ->when($status, function ($query) use ($status) {
-                $query->where('status', $status);
-            })
+        $query = MaintenanceRecord::query()
+            ->with([
+                'vehicle',
+                'maintenanceParts.part',
+            ])
+            ->whereNotNull('vehicle_id')
+            ->whereNull('crane_id');
 
-            ->when($type, function ($query) use ($type) {
-                $query->where('type', $type);
-            })
 
-            ->when($vehicleId, function ($query) use ($vehicleId) {
-                $query->where('vehicle_id', $vehicleId);
-            })
-            ->when($period === 'today', function ($query) {
+        // 3. Search
+
+        if ($search !== '') {
+            $query->where(function ($query) use ($search) {
+
+                $query->where('title', 'like', "%{$search}%")
+
+                    ->orWhere('description', 'like', "%{$search}%")
+
+                    ->orWhere('service_provider', 'like', "%{$search}%")
+
+                    ->orWhereHas('vehicle', function ($vehicleQuery) use ($search) {
+
+                        $vehicleQuery
+                            ->where('vehicle_code', 'like', "%{$search}%")
+                            ->orWhere('name', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+
+        // 4. Filter by vehicle
+
+        if ($vehicleId > 0) {
+            $query->where('vehicle_id', $vehicleId);
+        }
+
+
+        // 5. Filter by maintenance status
+
+        if ($status !== '') {
+            $query->where('status', $status);
+        }
+
+
+        // 6. Filter by maintenance type
+
+        if ($type !== '') {
+            $query->where('type', $type);
+        }
+
+
+        // 7. Filter by reporting period
+
+        switch ($period) {
+
+            case 'today':
                 $query->whereDate('reported_at', today());
-            })
-            ->when($period === 'yesterday', function ($query) {
+                break;
+
+            case 'yesterday':
                 $query->whereDate('reported_at', today()->subDay());
-            })
-            ->when($period === 'this_month', function ($query) {
+                break;
+
+            case 'this_month':
                 $query->whereBetween('reported_at', [
                     now()->startOfMonth(),
                     now()->endOfMonth(),
                 ]);
-            })
-            ->when($period === 'last_month', function ($query) {
+                break;
+
+            case 'last_month':
                 $query->whereBetween('reported_at', [
                     now()->subMonthNoOverflow()->startOfMonth(),
                     now()->subMonthNoOverflow()->endOfMonth(),
                 ]);
-            })
-            ->when($period === 'this_year', function ($query) {
+                break;
+
+            case 'this_year':
                 $query->whereBetween('reported_at', [
                     now()->startOfYear(),
                     now()->endOfYear(),
                 ]);
-            })
-            ->when($period === 'last_year', function ($query) {
+                break;
+
+            case 'last_year':
                 $query->whereBetween('reported_at', [
                     now()->subYearNoOverflow()->startOfYear(),
                     now()->subYearNoOverflow()->endOfYear(),
                 ]);
-            })
-            // Custom date range
-            ->when($from, function ($query) use ($from) {
+                break;
+
+            case 'custom':
+                // Custom date range is handled below.
+                break;
+        }
+
+
+        // 8. Custom date range
+
+        if ($period === 'custom') {
+
+            if ($from) {
                 $query->whereDate('reported_at', '>=', $from);
-            })
-            ->when($to, function ($query) use ($to) {
+            }
+
+            if ($to) {
                 $query->whereDate('reported_at', '<=', $to);
-            })
+            }
+        } else {
+
+            // Preserve direct date filters if supplied independently.
+            if ($from) {
+                $query->whereDate('reported_at', '>=', $from);
+            }
+
+            if ($to) {
+                $query->whereDate('reported_at', '<=', $to);
+            }
+        }
+
+
+        // 9. Pagination
+
+        $maintenanceRecords = $query
             ->latest('reported_at')
+            ->latest('id')
             ->paginate(10)
             ->withQueryString();
 
+
+        // 10. Vehicle dropdown
+
+        $vehicles = Vehicle::query()
+            ->orderBy('vehicle_code')
+            ->get([
+                'id',
+                'vehicle_code',
+                'name',
+            ]);
+
+
+        // 11. AJAX response
+
         if ($request->ajax()) {
-            return view('maintenance.partials.table', compact('maintenanceRecords'));
+
+            return view(
+                'maintenance.partials.table',
+                compact('maintenanceRecords')
+            );
         }
 
+
+        // 12. Full page response
+
         return view('maintenance.index', [
+
             'maintenanceRecords' => $maintenanceRecords,
+
             'search' => $search,
+
             'status' => $status,
+
             'type' => $type,
+
             'vehicleId' => $vehicleId,
+
+            'period' => $period,
+
+            'from' => $from,
+
+            'to' => $to,
+
             'statuses' => MaintenanceStatus::cases(),
+
             'types' => MaintenanceType::cases(),
-            'vehicles' => Vehicle::orderBy('vehicle_code')->get(),
+
+            'vehicles' => $vehicles,
+
         ]);
     }
+
 
     public function create(Request $request): View
     {
@@ -172,10 +262,10 @@ class MaintenanceRecordController extends Controller
         if ($request->filled('schedule_id')) {
             $selectedSchedule =
                 \App\Models\MaintenanceSchedule::query()
-                    ->with('vehicle')
-                    ->where('id', $request->integer('schedule_id'))
-                    ->where('is_active', true)
-                    ->first();
+                ->with('vehicle')
+                ->where('id', $request->integer('schedule_id'))
+                ->where('is_active', true)
+                ->first();
 
             if (!$selectedSchedule) {
                 abort(404);
@@ -271,8 +361,8 @@ class MaintenanceRecordController extends Controller
 
             if (
                 $lockedMaintenance->visits()
-                    ->where('status', 'in_progress')
-                    ->exists()
+                ->where('status', 'in_progress')
+                ->exists()
             ) {
                 throw ValidationException::withMessages([
                     'visit' => 'Please complete the current visit before creating another visit.',
@@ -318,10 +408,18 @@ class MaintenanceRecordController extends Controller
             $visitHtml = view('maintenance.partials.visit-card', [
                 'maintenance' => $maintenance,
                 'visit' => $visit,
+
                 'parts' => Part::query()
                     ->where('is_active', true)
+                    ->where('is_stock_tracked', true)
                     ->orderBy('name')
                     ->get(),
+
+                'warehouses' => Warehouse::query()
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->get(['id', 'name']),
+
                 'canUpdate' => true,
                 'isInProgress' => true,
             ])->render();
@@ -343,8 +441,6 @@ class MaintenanceRecordController extends Controller
             ->route('maintenance.show', $maintenance)
             ->with('success', 'Maintenance visit created successfully.');
     }
-
-
 
     public function completeVisit(
         Request $request,
@@ -402,10 +498,18 @@ class MaintenanceRecordController extends Controller
             $visitHtml = view('maintenance.partials.visit-card', [
                 'maintenance' => $maintenance,
                 'visit' => $visit,
+
                 'parts' => Part::query()
                     ->where('is_active', true)
+                    ->where('is_stock_tracked', true)
                     ->orderBy('name')
                     ->get(),
+
+                'warehouses' => Warehouse::query()
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->get(['id', 'name']),
+
                 'canUpdate' => true,
                 'isInProgress' => true,
             ])->render();
@@ -427,8 +531,6 @@ class MaintenanceRecordController extends Controller
             ->route('maintenance.show', $maintenance)
             ->with('success', 'Maintenance visit completed successfully.');
     }
-
-
 
     public function show(
         MaintenanceRecord $maintenance
@@ -457,9 +559,24 @@ class MaintenanceRecordController extends Controller
         ]);
 
         $parts = Part::query()
+            ->with('partUnit:id,name,abbreviation')
+            ->where('is_active', true)
+            ->where('is_stock_tracked', true)
+            ->orderBy('name')
+            ->get([
+                'id',
+                'part_code',
+                'name',
+                'default_sale_price',
+                'is_active',
+                'is_stock_tracked',
+                'unit_id',
+            ]);
+
+        $warehouses = Warehouse::query()
             ->where('is_active', true)
             ->orderBy('name')
-            ->get();
+            ->get(['id', 'name']);
 
         $hasActiveVisit = $maintenance->visits()
             ->where('status', 'in_progress')
@@ -467,7 +584,7 @@ class MaintenanceRecordController extends Controller
 
         return view(
             'maintenance.show',
-            compact('maintenance', 'parts', 'hasActiveVisit')
+            compact('maintenance', 'parts', 'warehouses', 'hasActiveVisit')
         );
     }
 
@@ -626,7 +743,7 @@ class MaintenanceRecordController extends Controller
             if (!$isAssignedToVisit) {
                 throw ValidationException::withMessages([
                     'repair_outcome' =>
-                        'This defect is not assigned to the selected visit.',
+                    'This defect is not assigned to the selected visit.',
                 ]);
             }
 
@@ -637,7 +754,7 @@ class MaintenanceRecordController extends Controller
             ) {
                 throw ValidationException::withMessages([
                     'repair_outcome' =>
-                        'Defect outcomes can only be updated during an active maintenance visit.',
+                    'Defect outcomes can only be updated during an active maintenance visit.',
                 ]);
             }
 
@@ -645,7 +762,7 @@ class MaintenanceRecordController extends Controller
             if ($lockedDefect->repair_outcome === 'resolved') {
                 throw ValidationException::withMessages([
                     'repair_outcome' =>
-                        'This defect has already been resolved. Record a new recurrence if the problem happens again.',
+                    'This defect has already been resolved. Record a new recurrence if the problem happens again.',
                 ]);
             }
 
@@ -659,7 +776,7 @@ class MaintenanceRecordController extends Controller
             ) {
                 throw ValidationException::withMessages([
                     'repair_outcome' =>
-                        'This defect occurrence cannot be updated.',
+                    'This defect occurrence cannot be updated.',
                 ]);
             }
 
@@ -739,6 +856,4 @@ class MaintenanceRecordController extends Controller
             'Defect outcome updated successfully.'
         );
     }
-
-
 }

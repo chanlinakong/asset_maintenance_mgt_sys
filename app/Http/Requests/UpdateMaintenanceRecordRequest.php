@@ -4,9 +4,13 @@ namespace App\Http\Requests;
 
 use App\Enums\MaintenanceStatus;
 use App\Enums\MaintenanceType;
+use App\Models\Crane;
+use App\Models\MaintenanceRecord;
+use App\Models\MaintenanceSchedule;
+use App\Models\Vehicle;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use App\Models\MaintenanceRecord;
+use Illuminate\Validation\Validator;
 
 class UpdateMaintenanceRecordRequest extends FormRequest
 {
@@ -19,10 +23,20 @@ class UpdateMaintenanceRecordRequest extends FormRequest
     {
         $maintenance = $this->route('maintenance');
 
+        $isCrane = $maintenance instanceof MaintenanceRecord
+            && $maintenance->crane_id !== null;
+
         return [
             'vehicle_id' => [
-                'required',
+                'nullable',
+                'integer',
                 'exists:vehicles,id',
+            ],
+
+            'crane_id' => [
+                'nullable',
+                'integer',
+                'exists:cranes,id',
             ],
 
             'title' => [
@@ -86,6 +100,7 @@ class UpdateMaintenanceRecordRequest extends FormRequest
             ],
 
             'service_kilometers' => [
+                Rule::prohibitedIf(fn () => $isCrane),
                 'nullable',
                 'integer',
                 'min:0',
@@ -101,34 +116,83 @@ class UpdateMaintenanceRecordRequest extends FormRequest
                 'nullable',
                 'string',
             ],
+
             'maintenance_schedule_id' => [
+                Rule::prohibitedIf(fn () => $isCrane),
+
+                Rule::requiredIf(
+                    fn () =>
+                        !$isCrane
+                        && $this->input('type')
+                            === MaintenanceType::Preventive->value
+                ),
+
                 'nullable',
                 'integer',
+
                 Rule::exists('maintenance_schedules', 'id')
-                    ->where(function ($query) {
+                    ->where(function ($query) use ($maintenance) {
                         $query->where(
                             'vehicle_id',
-                            $this->input('vehicle_id')
+                            $maintenance?->vehicle_id
                         );
                     }),
             ],
         ];
     }
 
-    public function withValidator($validator): void
+    public function withValidator(Validator $validator): void
     {
-        $validator->after(function ($validator) {
-
+        $validator->after(function (Validator $validator) {
             $maintenance = $this->route('maintenance');
 
-            if (!$maintenance) {
+            if (!$maintenance instanceof MaintenanceRecord) {
                 return;
             }
 
+            /*
+             * The asset must remain the original asset.
+             */
+            $requestedVehicleId = $this->input(
+                'vehicle_id',
+                $maintenance->vehicle_id
+            );
+
+            $requestedCraneId = $this->input(
+                'crane_id',
+                $maintenance->crane_id
+            );
+
+            if (
+                filled($requestedVehicleId)
+                    === filled($requestedCraneId)
+            ) {
+                $validator->errors()->add(
+                    'asset',
+                    'A maintenance record must have exactly one assigned vehicle or crane.'
+                );
+            }
+
+            if (
+                (int) ($requestedVehicleId ?? 0)
+                    !== (int) ($maintenance->vehicle_id ?? 0)
+                || (int) ($requestedCraneId ?? 0)
+                    !== (int) ($maintenance->crane_id ?? 0)
+            ) {
+                $validator->errors()->add(
+                    'asset',
+                    'The assigned asset cannot be changed after the maintenance record has been created.'
+                );
+            }
+
+            /*
+             * Status transition validation.
+             * Do not return early when the status is unchanged.
+             */
             $currentStatus = $maintenance->status;
 
             $newStatus = MaintenanceStatus::tryFrom(
-                $this->input('status')
+                (string) $this->input('status')
             );
 
             if (!$newStatus) {
@@ -136,64 +200,82 @@ class UpdateMaintenanceRecordRequest extends FormRequest
             }
 
             if (
-                $currentStatus === $newStatus
-            ) {
-                return;
-            }
-
-            if (
-                !$currentStatus->canTransitionTo($newStatus)
+                $currentStatus !== $newStatus
+                && !$currentStatus->canTransitionTo($newStatus)
             ) {
                 $validator->errors()->add(
                     'status',
-                    "Maintenance status cannot be changed from "
+                    'Maintenance status cannot be changed from '
                     . str($currentStatus->value)
                         ->replace('_', ' ')
                         ->title()
-                    . " to "
+                    . ' to '
                     . str($newStatus->value)
                         ->replace('_', ' ')
                         ->title()
-                    . "."
+                    . '.'
                 );
             }
 
+            $isCrane = $maintenance->crane_id !== null;
+
             $type = MaintenanceType::tryFrom(
-                $this->input('type')
+                (string) $this->input('type')
             );
 
-            $scheduleId = $this->input(
-                'maintenance_schedule_id'
-            );
+            $scheduleId = $this->input('maintenance_schedule_id');
 
+            /*
+             * Crane preventive maintenance does not use vehicle schedules.
+             */
+            if ($isCrane && $scheduleId) {
+                $validator->errors()->add(
+                    'maintenance_schedule_id',
+                    'Crane maintenance cannot use a vehicle maintenance schedule.'
+                );
+            }
+
+            /*
+             * Vehicle preventive maintenance requires a schedule.
+             */
             if (
-                $type === MaintenanceType::Preventive
+                !$isCrane
+                && $type === MaintenanceType::Preventive
                 && !$scheduleId
             ) {
                 $validator->errors()->add(
                     'maintenance_schedule_id',
-                    'A preventive maintenance record must have a maintenance schedule.'
+                    'A preventive vehicle maintenance record must have a maintenance schedule.'
                 );
             }
 
-            $vehicleId = $this->input('vehicle_id');
-
-            $serviceKilometers =
-                $this->input('service_kilometers');
-
             if (
-                $vehicleId
-                && $serviceKilometers !== null
+                !$isCrane
+                && $type !== MaintenanceType::Preventive
+                && $scheduleId
             ) {
-                $vehicle = \App\Models\Vehicle::find(
-                    $vehicleId
+                $validator->errors()->add(
+                    'maintenance_schedule_id',
+                    'Only preventive maintenance records can use a maintenance schedule.'
+                );
+            }
+
+            /*
+             * Vehicle kilometer validation.
+             */
+            if (
+                !$isCrane
+                && $this->filled('service_kilometers')
+            ) {
+                $vehicle = Vehicle::find(
+                    $maintenance->vehicle_id
                 );
 
                 if (
                     $vehicle
                     && $vehicle->current_kilometers !== null
-                    && (int) $serviceKilometers
-                    < $vehicle->current_kilometers
+                    && (int) $this->input('service_kilometers')
+                        < $vehicle->current_kilometers
                 ) {
                     $validator->errors()->add(
                         'service_kilometers',
@@ -202,24 +284,16 @@ class UpdateMaintenanceRecordRequest extends FormRequest
                 }
             }
 
-            $type = MaintenanceType::tryFrom(
-                $this->input('type')
-            );
-
-            $scheduleId =
-                $this->input('maintenance_schedule_id');
-
+            /*
+             * Validate kilometer-based preventive maintenance.
+             */
             if (
-                $type === MaintenanceType::Preventive
+                !$isCrane
+                && $type === MaintenanceType::Preventive
                 && $scheduleId
-                && $this->input('status') ===
-                MaintenanceStatus::Completed->value
+                && $newStatus === MaintenanceStatus::Completed
             ) {
-
-                $schedule =
-                    \App\Models\MaintenanceSchedule::find(
-                        $scheduleId
-                    );
+                $schedule = MaintenanceSchedule::find($scheduleId);
 
                 if (
                     $schedule
@@ -233,18 +307,16 @@ class UpdateMaintenanceRecordRequest extends FormRequest
                 }
             }
 
-            //Prevent duplicate Pending and In progress for the same schedule
+            /*
+             * Prevent duplicate active records for the same schedule.
+             */
             if (
-                $type === MaintenanceType::Preventive
+                !$isCrane
+                && $type === MaintenanceType::Preventive
                 && $scheduleId
-                && $maintenance
             ) {
-
                 $exists = MaintenanceRecord::query()
-                    ->where(
-                        'maintenance_schedule_id',
-                        $scheduleId
-                    )
+                    ->where('maintenance_schedule_id', $scheduleId)
                     ->whereIn('status', [
                         MaintenanceStatus::Pending->value,
                         MaintenanceStatus::InProgress->value,
@@ -256,6 +328,24 @@ class UpdateMaintenanceRecordRequest extends FormRequest
                     $validator->errors()->add(
                         'maintenance_schedule_id',
                         'This maintenance schedule already has another active maintenance record.'
+                    );
+                }
+            }
+
+            /*
+             * Check that a selected crane is still eligible.
+             */
+            if ($isCrane) {
+                $crane = Crane::find($maintenance->crane_id);
+
+                if (
+                    $crane
+                    && $crane->status === 'out_of_service'
+                    && $currentStatus !== MaintenanceStatus::InProgress
+                ) {
+                    $validator->errors()->add(
+                        'crane_id',
+                        'This crane is out of service.'
                     );
                 }
             }

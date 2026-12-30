@@ -5,47 +5,103 @@
 
     if ($initialFindings === null) {
         $initialFindings = $isEdit
-            ? $inspection->findings->map(fn($finding) => [
-                'id' => $finding->id,
-                'defect_source' => $finding->defect_source,
-                'asset_defect_id' => $finding->asset_defect_id,
-                'recurrence_of_defect_id' => $finding->recurrence_of_defect_id,
-                'defect_type_id' => $finding->defect_type_id,
-                'title' => $finding->title,
-                'description' => $finding->description,
-                'before_description' => $finding->before_description,
-                'severity' => $finding->severity?->value,
-                'inspector_note' => $finding->inspector_note,
-                'recommendation' => $finding->recommendation,
-                'requires_maintenance' => $finding->requires_maintenance,
-                'attachments' => $finding->attachments->map(fn($attachment) => [
-                    'id' => $attachment->id,
-                    'name' => $attachment->file_name,
-                    'url' => asset('storage/' . $attachment->file_path),
-                ])->values(),
-            ])->values()->all()
+            ? $inspection->findings
+                ->map(
+                    fn($finding) => [
+                        'id' => $finding->id,
+                        'defect_source' => $finding->defect_source,
+                        'asset_defect_id' => $finding->asset_defect_id,
+                        'recurrence_of_defect_id' => $finding->recurrence_of_defect_id,
+                        'defect_type_id' => $finding->defect_type_id,
+                        'title' => $finding->title,
+                        'description' => $finding->description,
+                        'before_description' => $finding->before_description,
+                        'severity' => $finding->severity?->value,
+                        'inspector_note' => $finding->inspector_note,
+                        'recommendation' => $finding->recommendation,
+                        'requires_maintenance' => $finding->requires_maintenance,
+                        'attachments' => $finding->attachments
+                            ->map(
+                                fn($attachment) => [
+                                    'id' => $attachment->id,
+                                    'name' => $attachment->file_name,
+                                    'url' => asset('storage/' . $attachment->file_path),
+                                ],
+                            )
+                            ->values(),
+                    ],
+                )
+                ->values()
+                ->all()
             : [];
     }
 
-    $initialFindings = collect($initialFindings)->map(function ($finding) {
-        return collect($finding)->except('photos')->all();
-    })->values()->all();
+    $initialFindings = collect($initialFindings)
+        ->map(fn($finding) => collect($finding)->except('photos')->all())
+        ->values()
+        ->all();
 
-    $selectedVehicleId = old(
-        'vehicle_id',
-        $inspection?->vehicle_id
-    );
+    $selectedAssetId = $isEdit
+        ? ($inspection->isVehicleInspection()
+            ? $inspection->vehicle_id
+            : $inspection->crane_id)
+        : ($assetType === \App\Models\Inspection::ASSET_TYPE_VEHICLE
+            ? old('vehicle_id')
+            : old('crane_id'));
+
+    $vehicleDefectsUrl = $isEdit
+        ? route('inspections.available-defects', $inspection)
+        : route('inspections.vehicle-defects', ['vehicle' => '__ID__']);
+
+    $craneDefectsUrl = $isEdit
+        ? route('inspections.available-defects', $inspection)
+        : route('inspections.crane-defects', ['crane' => '__ID__']);
 @endphp
 
 <div class="mx-auto max-w-6xl space-y-6" x-data="inspectionForm({
-        initialVehicleId: @js($selectedVehicleId),
-        initialFindings: @js($initialFindings),
-        defectTypes: @js($defectTypes->map(fn($type) => [
-            'id' => (string) $type->id,
-            'name' => $type->name,
-        ])->values()),
-        defectsUrl: @js(url('/vehicles'))
-    })">
+    assetType: @js($assetType),
+    craneType: @js($craneType),
+    initialAssetId: @js($selectedAssetId),
+    initialFindings: @js($initialFindings),
+    isEdit: @js($isEdit),
+    vehicleDefectsUrl: @js($vehicleDefectsUrl),
+    craneDefectsUrl: @js($craneDefectsUrl),
+    defectTypes: @js(
+    $defectTypes
+        ->map(
+            fn($type) => [
+                'id' => (string) $type->id,
+                'name' => $type->name,
+            ],
+        )
+        ->values(),
+),
+
+    inspectionType: @js(old('inspection_type', $isEdit ? $inspection->inspection_type : $inspectionType ?? '')),
+
+    originalInspectionType: @js($isEdit ? $inspection->inspection_type : ''),
+
+    checklistUrl: @js(route('inspections.checklist')),
+    checklistGroups: @js($checklistGroups),
+    initialChecklistResults: @js(
+    $isEdit
+        ? $inspection->checklistResults
+            ->map(
+                fn($result) => [
+                    'defect_type_id' => $result->defect_type_id,
+                    'title_snapshot' => $result->title_snapshot,
+                    'result_code' => $result->result_code,
+                    'is_left' => $result->is_left,
+                    'is_right' => $result->is_right,
+                    'is_correct' => $result->is_correct,
+                    'is_incorrect' => $result->is_incorrect,
+                    'note' => $result->note,
+                ],
+            )
+            ->values()
+        : [],
+),
+})">
 
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -53,7 +109,9 @@
                 {{ $isEdit ? 'Edit Inspection' : 'Create Inspection' }}
             </h1>
             <p class="mt-1 text-sm text-gray-500">
-                Record vehicle inspection information and findings.
+                Record
+                {{ $assetType === \App\Models\Inspection::ASSET_TYPE_VEHICLE ? 'vehicle' : $craneType . ' crane' }}
+                inspection information and findings.
             </p>
         </div>
 
@@ -73,7 +131,8 @@
         </div>
     @endif
 
-    <form method="POST" action="{{ $formAction }}" enctype="multipart/form-data" id="inspection-form">
+    <form method="POST" action="{{ $formAction }}" enctype="multipart/form-data" id="inspection-form"
+        @submit="submitForm($event)">
 
         @csrf
 
@@ -81,9 +140,9 @@
             @method($formMethod)
         @endif
 
-        <input x-ref="photoInput" type="file" multiple accept=".jpg,.jpeg,.png,.webp" class="hidden" :name="activeFindingIndex !== null
-        ? `findings[${activeFindingIndex}][photos][]`
-        : ''" @change="handlePhotos($event, activeFindingIndex)">
+        <!-- <input x-ref="photoInput" type="file" multiple accept=".jpg,.jpeg,.png,.webp" class="hidden" :name="activeFindingIndex !== null ?
+            `findings[${activeFindingIndex}][photos][]` :
+            ''" @change="handlePhotos($event, activeFindingIndex)"> -->
 
         @include('inspections.partials._inspection-information')
 
@@ -95,7 +154,7 @@
                 Cancel
             </a>
 
-            <button type="submit"
+            <button type="submit" name="save_draft" value="1"
                 class="rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
                 Save Draft
             </button>
@@ -108,105 +167,400 @@
         </div>
     </form>
 
-    @include('inspections.partials._finding-modals')
+    <!-- @include('inspections.partials._finding-modals') -->
 </div>
 
 <script>
-    window.inspectionForm = function (config) {
+    window.inspectionForm = function(config) {
         return {
-            vehicleId: String(config.initialVehicleId || ''),
-            defects: [],
+            assetType: config.assetType,
+            craneType: config.craneType,
+            assetId: String(config.initialAssetId || ''),
+            isEdit: Boolean(config.isEdit),
+
+            vehicleDefectsUrl: config.vehicleDefectsUrl,
+            craneDefectsUrl: config.craneDefectsUrl,
+
+            existingDefectsData: [],
+            resolvedDefectsData: [],
+
             defectTypes: config.defectTypes || [],
             selectedDefectTypeId: '',
+
             loadingDefects: false,
-            findings: [],
+
             activeFindingIndex: null,
             detailModalOpen: false,
             newDefectModalOpen: false,
+
             newDefectDraft: {
                 defect_type_id: '',
                 title: '',
                 description: ''
             },
+
             newDefectErrors: {},
 
+            inspectionType: config.inspectionType || '',
+            originalInspectionType: config.originalInspectionType || '',
+
+            checklistUrl: config.checklistUrl,
+
+            loadingChecklist: false,
+            checklistError: '',
+            checklistRequestVersion: 0,
+
+            previousAssetId: String(config.initialAssetId || ''),
+
+            // checklistGroups: config.checklistGroups || [],
+            initialChecklistResults: config.initialChecklistResults || [],
+            checklistResults: [],
+            checklistGroups: [],
+            checklistResultOptions: [{
+                    code: 'N',
+                    label: 'Normal'
+                },
+                {
+                    code: 'UF',
+                    label: 'Urgent Fix'
+                },
+                {
+                    code: 'NF',
+                    label: 'Need Fixing'
+                },
+                {
+                    code: 'NA',
+                    label: 'Need Adjust'
+                },
+                {
+                    code: 'Ad',
+                    label: 'Added'
+                },
+                {
+                    code: 'T',
+                    label: 'Tightened'
+                },
+                ...(config.assetType === 'crane' ? [{
+                    code: 'C',
+                    label: 'Cleaned'
+                }] : []),
+            ],
+
+            checklistSubmitAttempted: false,
+
+            findings: [],
+
             init() {
-                this.findings = (config.initialFindings || []).map((finding, index) => ({
+                this.findings = (config.initialFindings || []).map(finding => ({
                     ...finding,
-                    clientKey: `initial-${index}`,
-                    requires_maintenance: Boolean(finding.requires_maintenance),
+                    clientKey: `existing-${finding.id || Date.now()}-${Math.random()}`,
                     photos: [],
-                    attachments: finding.attachments || []
+                    attachments: finding.attachments || [],
                 }));
 
-                if (this.vehicleId) {
+                this.initializeChecklist(config.checklistGroups || []);
+
+                if (this.assetId) {
                     this.loadDefects();
                 }
             },
 
+            initializeChecklist(groups, preserveSavedResults = true) {
+                const savedResults = preserveSavedResults ?
+                    (this.initialChecklistResults || []) : [];
+
+                let inputIndex = 0;
+
+                this.checklistGroups = (groups || []).map(group => {
+                    const items = (group.items || []).map(item => {
+                        const saved = savedResults.find(result =>
+                            String(result.defect_type_id) === String(group.id) &&
+                            result.title_snapshot === item.title
+                        );
+
+                        return {
+                            inputIndex: inputIndex++,
+                            defect_type_id: String(group.id),
+                            title: item.title,
+
+                            result_code: saved?.result_code || '',
+
+                            // Vehicle responses
+                            is_left: Boolean(saved?.is_left),
+                            is_right: Boolean(saved?.is_right),
+
+                            // Crane responses
+                            is_correct: Boolean(saved?.is_correct),
+                            is_incorrect: Boolean(saved?.is_incorrect),
+
+                            note: saved?.note || '',
+                        };
+                    });
+
+                    return {
+                        id: group.id,
+                        name: group.name,
+                        items,
+                        open: true,
+                        completedCount: 0,
+                    };
+                });
+
+                this.checklistSubmitAttempted = false;
+                this.updateChecklistProgress();
+            },
+
+            async inspectionTypeChanged() {
+                if (this.assetType !== 'crane') {
+                    return;
+                }
+
+                // A crane checklist requires a valid inspection type.
+                if (!this.inspectionType) {
+                    this.checklistGroups = [];
+                    this.checklistError = '';
+                    this.updateChecklistProgress();
+                    return;
+                }
+
+                await this.loadChecklist();
+            },
+
+            async loadChecklist() {
+                const requestVersion = ++this.checklistRequestVersion;
+
+                this.loadingChecklist = true;
+                this.checklistError = '';
+
+                try {
+                    const params = new URLSearchParams({
+                        asset_type: this.assetType,
+                        crane_type: this.craneType,
+                        inspection_type: this.inspectionType,
+                    });
+
+                    const response = await fetch(
+                        `${this.checklistUrl}?${params.toString()}`, {
+                            headers: {
+                                Accept: 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                            },
+                        }
+                    );
+
+                    if (!response.ok) {
+                        throw new Error('Unable to load the selected inspection checklist.');
+                    }
+
+                    const data = await response.json();
+
+                    // Ignore an older response if the user has already changed the type.
+                    if (requestVersion !== this.checklistRequestVersion) {
+                        return;
+                    }
+
+                    const preserveSavedResults =
+                        this.isEdit &&
+                        this.inspectionType === this.originalInspectionType;
+
+                    this.initializeChecklist(
+                        data.checklist_groups || [],
+                        preserveSavedResults
+                    );
+
+                } catch (error) {
+                    if (requestVersion !== this.checklistRequestVersion) {
+                        return;
+                    }
+
+                    console.error(error);
+
+                    this.checklistGroups = [];
+                    this.checklistError =
+                        'Unable to load the checklist. Please try again.';
+
+                    this.updateChecklistProgress();
+
+                } finally {
+                    if (requestVersion === this.checklistRequestVersion) {
+                        this.loadingChecklist = false;
+                    }
+                }
+            },
+
+            get checklistTotalCount() {
+                return this.checklistGroups.reduce(
+                    (total, group) => total + group.items.length,
+                    0
+                );
+            },
+
+            get checklistCompletedCount() {
+                return this.checklistGroups.reduce(
+                    (total, group) =>
+                    total + group.items.filter(item => Boolean(item.result_code)).length,
+                    0
+                );
+            },
+
+            get checklistMissingCount() {
+                return this.checklistTotalCount - this.checklistCompletedCount;
+            },
+
+            get checklistProgress() {
+                if (this.checklistTotalCount === 0) {
+                    return 0;
+                }
+
+                return Math.round(
+                    (this.checklistCompletedCount / this.checklistTotalCount) * 100
+                );
+            },
+
+            updateChecklistProgress() {
+                this.checklistGroups.forEach(group => {
+                    group.completedCount = group.items.filter(
+                        item => Boolean(item.result_code)
+                    ).length;
+                });
+            },
+
+            goToFirstMissingChecklistItem() {
+                for (const group of this.checklistGroups) {
+                    const missingItem = group.items.find(item => !item.result_code);
+
+                    if (missingItem) {
+                        group.open = true;
+
+                        this.$nextTick(() => {
+                            document
+                                .getElementById(`checklist-item-${missingItem.inputIndex}`)
+                                ?.scrollIntoView({
+                                    behavior: 'smooth',
+                                    block: 'center',
+                                });
+                        });
+
+                        return;
+                    }
+                }
+            },
+
             async loadDefects() {
-                if (!this.vehicleId) {
-                    this.defects = [];
+                if (!this.assetId) {
+                    this.existingDefectsData = [];
+                    this.resolvedDefectsData = [];
                     return;
                 }
 
                 this.loadingDefects = true;
 
                 try {
-                    const response = await fetch(
-                        `${config.defectsUrl}/${this.vehicleId}/available-defects`,
-                        {
-                            headers: {
-                                Accept: 'application/json',
-                                'X-Requested-With': 'XMLHttpRequest'
-                            }
-                        }
-                    );
+                    const isVehicle = this.assetType === 'vehicle';
 
-                    if (!response.ok) {
-                        throw new Error('Unable to load vehicle defects.');
+                    let url = isVehicle ?
+                        this.vehicleDefectsUrl :
+                        this.craneDefectsUrl;
+
+                    if (!this.isEdit) {
+                        url = url.replace('__ID__', encodeURIComponent(this.assetId));
+                    } else {
+                        const params = new URLSearchParams();
+
+                        if (isVehicle) {
+                            params.set('vehicle_id', this.assetId);
+                        } else {
+                            params.set('crane_id', this.assetId);
+                        }
+
+                        url += `?${params.toString()}`;
                     }
 
-                    this.defects = await response.json();
+                    const response = await fetch(url, {
+                        headers: {
+                            Accept: 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest'
+                        }
+                    });
+
+                    if (!response.ok) {
+                        throw new Error('Unable to load asset defects.');
+                    }
+
+                    const data = await response.json();
+
+                    this.existingDefectsData = data.existing_defects || [];
+                    this.resolvedDefectsData = data.resolved_defects || [];
 
                     if (
                         !this.selectedDefectTypeId &&
-                        this.defects.length
+                        this.existingDefectsData.length
                     ) {
                         this.selectedDefectTypeId = String(
-                            this.defects[0].defect_type_id
+                            this.existingDefectsData[0].defect_type_id
                         );
                     }
                 } catch (error) {
                     console.error(error);
-                    this.defects = [];
-                    alert('Unable to load defects for this vehicle.');
+
+                    this.existingDefectsData = [];
+                    this.resolvedDefectsData = [];
+
+                    alert('Unable to load defects for this asset.');
                 } finally {
                     this.loadingDefects = false;
                 }
             },
 
-            async vehicleChanged() {
-                this.defects = [];
+            async assetChanged() {
+                if (this.isEdit) {
+                    return;
+                }
+
+                const newAssetId = this.assetId;
+
+                if (
+                    this.findings.length > 0 &&
+                    !confirm(
+                        'Changing the selected asset will remove the findings selected for the previous asset. Continue?'
+                    )
+                ) {
+                    this.assetId = this.previousAssetId;
+                    return;
+                }
+
+                this.findings.forEach(finding => {
+                    (finding.photos || []).forEach(photo => {
+                        if (photo.preview) {
+                            URL.revokeObjectURL(photo.preview);
+                        }
+                    });
+                });
+
+                this.previousAssetId = newAssetId;
+
                 this.findings = [];
+                this.existingDefectsData = [];
+                this.resolvedDefectsData = [];
                 this.selectedDefectTypeId = '';
 
-                if (this.vehicleId) {
+                if (this.assetId) {
                     await this.loadDefects();
                 }
             },
 
             filteredDefects() {
-                return this.defects.filter(defect =>
+                return [
+                    ...this.existingDefectsData,
+                    ...this.resolvedDefectsData
+                ].filter(defect =>
                     !this.selectedDefectTypeId ||
                     String(defect.defect_type_id) === String(this.selectedDefectTypeId)
                 );
             },
 
             existingDefects() {
-                return this.filteredDefects().filter(defect =>
-                    ['open', 'in_progress'].includes(defect.status)
-                );
+                return this.filteredDefects().filter(defect => ['open', 'in_progress'].includes(defect.status));
             },
 
             resolvedDefects() {
@@ -216,9 +570,9 @@
             },
 
             /**
-  * Open the file picker belonging to the active finding.
-  * Clear only the input value; the selected File objects remain in finding.photos.
-  */
+             * Open the file picker belonging to the active finding.
+             * Clear only the input value; the selected File objects remain in finding.photos.
+             */
             openPhotoPicker() {
                 const index = this.activeFindingIndex;
 
@@ -369,9 +723,9 @@
 
             selectRecurrence(defect) {
                 if (this.findings.some(finding =>
-                    finding.defect_source === 'recurrence' &&
-                    String(finding.recurrence_of_defect_id) === String(defect.id)
-                )) {
+                        finding.defect_source === 'recurrence' &&
+                        String(finding.recurrence_of_defect_id) === String(defect.id)
+                    )) {
                     return;
                 }
 
@@ -473,19 +827,45 @@
             },
 
             submitForm(event) {
+
+                if (this.loadingChecklist) {
+                    event.preventDefault();
+
+                    alert('Please wait until the inspection checklist finishes loading.');
+
+                    return;
+                }
+
                 const submitButton = event.submitter;
 
-                if (submitButton?.name === 'submit_for_review') {
-                    const incomplete = this.findings.some(finding =>
-                        this.getFindingStatus(finding) !== 'completed'
+                // Drafts may be saved with incomplete checklist answers.
+                if (submitButton?.name !== 'submit_for_review') {
+                    return;
+                }
+
+                this.checklistSubmitAttempted = true;
+                this.updateChecklistProgress();
+
+                if (this.checklistTotalCount === 0) {
+                    event.preventDefault();
+
+                    alert(
+                        'This asset type has no checklist titles. Please configure the checklist before submitting.'
                     );
 
-                    if (incomplete) {
-                        event.preventDefault();
-                        alert('Complete the required details for every finding before submitting.');
-                    }
+                    return;
                 }
-            }
+
+                if (this.checklistMissingCount > 0) {
+                    event.preventDefault();
+
+                    this.goToFirstMissingChecklistItem();
+
+                    alert(
+                        `Please select an inspection result for all checklist items. ${this.checklistMissingCount} item(s) are incomplete.`
+                    );
+                }
+            },
         };
     };
 </script>

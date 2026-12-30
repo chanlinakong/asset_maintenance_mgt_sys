@@ -13,7 +13,9 @@ class AssetDefect extends Model
 
     protected $fillable = [
         'vehicle_id',
+        'crane_id',
         'defect_type_id',
+        'inspection_type_id',
         'recurrence_of_defect_id',
         'title',
         'description',
@@ -35,9 +37,19 @@ class AssetDefect extends Model
         return $this->belongsTo(Vehicle::class);
     }
 
+    public function crane(): BelongsTo
+    {
+        return $this->belongsTo(Crane::class);
+    }
+
     public function defectType(): BelongsTo
     {
         return $this->belongsTo(DefectType::class);
+    }
+
+    public function inspectionType(): BelongsTo
+    {
+        return $this->belongsTo(InspectionType::class);
     }
 
     public function maintenanceRecordDefects(): HasMany
@@ -64,5 +76,15 @@ class AssetDefect extends Model
     public function inspectionFindings(): HasMany
     {
         return $this->hasMany(InspectionFinding::class);
+    }
+
+    public function isVehicleDefect(): bool
+    {
+        return $this->vehicle_id !== null;
+    }
+
+    public function isCraneDefect(): bool
+    {
+        return $this->crane_id !== null;
     }
 }

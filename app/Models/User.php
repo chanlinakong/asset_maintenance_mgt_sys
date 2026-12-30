@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -53,5 +52,15 @@ class User extends Authenticatable
     public function inspectionAttachments(): HasMany
     {
         return $this->hasMany(InspectionAttachment::class, 'uploaded_by');
+    }
+
+    public function performedScheduleReplacements(): HasMany
+    {
+        return $this->hasMany(ScheduleReplacement::class, 'performed_by');
+    }
+
+    public function reviewedScheduleReplacements(): HasMany
+    {
+        return $this->hasMany(ScheduleReplacement::class, 'reviewed_by');
     }
 }

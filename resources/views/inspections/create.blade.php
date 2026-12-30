@@ -3,6 +3,7 @@
 @section('title', 'Create Inspection')
 
 @section('content')
+
     @include('inspections._form', [
         'inspection' => null,
         'formAction' => route('inspections.store'),

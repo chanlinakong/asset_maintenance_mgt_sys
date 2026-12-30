@@ -29,16 +29,18 @@
 
             <div class="mt-6 flex justify-end gap-3">
 
-                <a href="{{ route('maintenance.index') }}" class="rounded-lg border px-4 py-2 transition-colors
+                <a href="{{ route('maintenance.index') }}"
+                    class="rounded-lg border px-4 py-2 transition-colors
                                                     hover:border-gray-400 hover:bg-gray-100 hover:text-gray-900
                                                     focus:outline-none">
                     Cancel
                 </a>
 
-                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-white transition-colors
+                <button type="submit"
+                    class="rounded-lg bg-gray-900 px-4 py-2 text-white transition-colors
                                                         hover:border-gray-700 hover:bg-gray-700 hover:text-white-100
                                                         focus:outline-none">
-                    Save 
+                    Save
                 </button>
 
             </div>

@@ -1,21 +1,26 @@
 @if ($vehicle->exists)
-
     <div x-data="vehicleUploads(
-                                                                    {{ $vehicle->id }},
-                                                                    @js($vehicle->attachments->map(fn($file) => [
-                                                                        'id' => $file->id,
-                                                                        'name' => $file->original_name,
-                                                                        'size' => $file->file_size,
-                                                                        'extension' => strtolower(pathinfo($file->original_name, PATHINFO_EXTENSION)),
-                                                                        'url' => asset('storage/' . $file->file_path),
-                                                                        'status' => 'complete',
-                                                                        'progress' => 100,
-                                                                        'isExisting' => true,
-                                                                        'deleting' => false,
-                                                                    ])->values()),
-                                                                    @js(route('vehicles.attachments.store', $vehicle))
-                                                                )" x-init="initializePreviews()"
-        @open-vehicle-uploads.window="openModal($event)" @keydown.escape.window="closeModal()">
+        {{ $vehicle->id }},
+        @js(
+    $vehicle->attachments
+        ->map(
+            fn($file) => [
+                'id' => $file->id,
+                'name' => $file->original_name,
+                'size' => $file->file_size,
+                'extension' => strtolower(pathinfo($file->original_name, PATHINFO_EXTENSION)),
+                'url' => asset('storage/' . $file->file_path),
+                'status' => 'complete',
+                'progress' => 100,
+                'isExisting' => true,
+                'deleting' => false,
+            ],
+        )
+        ->values(),
+),
+        @js(route('vehicles.attachments.store', $vehicle))
+    )" x-init="initializePreviews()" @open-vehicle-uploads.window="openModal($event)"
+        @keydown.escape.window="closeModal()">
 
         <div x-show="open" x-cloak x-transition.opacity
             class="fixed inset-0 z-[100] flex items-center justify-center bg-blue-100/70 p-3 backdrop-blur-sm sm:p-6"
@@ -38,7 +43,8 @@
                         </p>
                     </div>
 
-                    <button type="button" @click="closeModal()" aria-label="Close modal" title="Close" class="group inline-flex h-9 w-9 items-center justify-center
+                    <button type="button" @click="closeModal()" aria-label="Close modal" title="Close"
+                        class="group inline-flex h-9 w-9 items-center justify-center
                    rounded-full text-gray-400
                    transition-all duration-200
                    hover:bg-red-50 hover:text-red-600
@@ -60,17 +66,20 @@
                     {{-- Drop zone --}}
                     <div @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false"
                         @drop.prevent="handleDrop($event)" @click="$refs.fileInput.click()"
-                        @keydown.enter.prevent="$refs.fileInput.click()" @keydown.space.prevent="$refs.fileInput.click()"
-                        tabindex="0" role="button" aria-label="Choose files to upload"
+                        @keydown.enter.prevent="$refs.fileInput.click()"
+                        @keydown.space.prevent="$refs.fileInput.click()" tabindex="0" role="button"
+                        aria-label="Choose files to upload"
                         :class="dragging
-                                                                                    ? 'border-blue-500 bg-blue-50'
-                                                                                    : 'border-gray-300 bg-gray-50 hover:border-blue-400'"
+                            ?
+                            'border-blue-500 bg-blue-50' :
+                            'border-gray-300 bg-gray-50 hover:border-blue-400'"
                         class="cursor-pointer rounded-xl border-2 border-dashed px-4 py-9 text-center transition focus:outline-none focus:ring-2 focus:ring-blue-500 sm:py-12">
 
                         <input x-ref="fileInput" type="file" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
                             class="hidden" @change="handleFiles($event.target.files); $event.target.value = ''">
 
-                        <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center
+                        <div
+                            class="mx-auto mb-4 flex h-14 w-14 items-center justify-center
                 rounded-full border-2 border-dashed border-blue-300 bg-blue-50">
                             <svg class="h-8 w-8 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"
@@ -118,17 +127,20 @@
 
                         <template x-for="file in files" :key="file.id">
 
-                            <div class="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+                            <div
+                                class="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
 
                                 {{-- File type icon --}}
                                 <!-- <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-xs font-bold"
-                                                                        :class="file.extension === 'pdf'
-                                                                                                ? 'bg-red-50 text-red-600'
-                                                                                                : ['doc', 'docx'].includes(file.extension)
-                                                                                                    ? 'bg-blue-50 text-blue-600'
-                                                                                                    : ['jpg', 'jpeg', 'png', 'webp'].includes(file.extension)
-                                                                                                        ? 'bg-green-50 text-green-600'
-                                                                                                        : 'bg-gray-100 text-gray-600'"
+                                                                        :class="file.extension === 'pdf' ?
+                                                                            'bg-red-50 text-red-600' : ['doc', 'docx']
+                                                                            .includes(file.extension) ?
+                                                                            'bg-blue-50 text-blue-600' : ['jpg', 'jpeg',
+                                                                                'png', 'webp'
+                                                                            ].includes(file
+                                                                                .extension) ?
+                                                                            'bg-green-50 text-green-600' :
+                                                                            'bg-gray-100 text-gray-600'"
                                                                         x-text="file.extension.toUpperCase()">
                                                                     </div> -->
 
@@ -138,17 +150,19 @@
 
                                     {{-- Actual image or PDF thumbnail --}}
                                     <template x-if="file.preview">
-                                        <img :src="file.preview" :alt="file.name" class="h-full w-full object-cover">
+                                        <img :src="file.preview" :alt="file.name"
+                                            class="h-full w-full object-cover">
                                     </template>
 
                                     {{-- Fallback for documents or files without previews --}}
                                     <template x-if="!file.preview">
-                                        <div class="flex h-full w-full flex-col items-center justify-center gap-1" :class="file.extension === 'pdf'
-                                                    ? 'bg-red-50 text-red-600'
-                                                    : ['doc', 'docx'].includes(file.extension)
-                                                        ? 'bg-blue-50 text-blue-600'
-                                                        : 'bg-gray-100 text-gray-500'">
-                                            <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <div class="flex h-full w-full flex-col items-center justify-center gap-1"
+                                            :class="file.extension === 'pdf' ?
+                                                'bg-red-50 text-red-600' : ['doc', 'docx'].includes(file.extension) ?
+                                                'bg-blue-50 text-blue-600' :
+                                                'bg-gray-100 text-gray-500'">
+                                            <svg class="h-7 w-7" fill="none" stroke="currentColor"
+                                                viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
                                                     d="M7 3h7l5 5v13H7a2 2 0 01-2-2V5a2 2 0 012-2z" />
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
@@ -182,7 +196,8 @@
                                                     :style="`width: ${file.progress}%`"></div>
                                             </div>
 
-                                            <p class="mt-1 text-xs text-gray-400" x-text="`${file.progress}% uploaded`"></p>
+                                            <p class="mt-1 text-xs text-gray-400"
+                                                x-text="`${file.progress}% uploaded`"></p>
                                         </div>
                                     </template>
 
@@ -198,7 +213,8 @@
 
                                 {{-- Remove --}}
                                 <button type="button" @click.stop="removeFile(file)" :disabled="file.deleting"
-                                    :aria-label="'Delete ' + file.name" title="Delete attachment" class="group shrink-0 rounded-xl p-2.5 text-gray-400
+                                    :aria-label="'Delete ' + file.name" title="Delete attachment"
+                                    class="group shrink-0 rounded-xl p-2.5 text-gray-400
                            transition-all duration-200
                            hover:bg-red-50 hover:text-red-600
                            focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-1
@@ -206,8 +222,8 @@
                                     {{-- Loading spinner --}}
                                     <template x-if="file.deleting">
                                         <svg class="h-5 w-5 animate-spin" viewBox="0 0 24 24" fill="none">
-                                            <circle class="opacity-25" cx="12" cy="12" r="9" stroke="currentColor"
-                                                stroke-width="3" />
+                                            <circle class="opacity-25" cx="12" cy="12" r="9"
+                                                stroke="currentColor" stroke-width="3" />
                                             <path class="opacity-75" fill="currentColor"
                                                 d="M21 12a9 9 0 0 0-9-9v3a6 6 0 0 1 6 6h3Z" />
                                         </svg>
@@ -216,8 +232,8 @@
                                     {{-- Modern trash icon --}}
                                     <template x-if="!file.deleting">
                                         <svg class="h-5 w-5 transition-transform duration-200 group-hover:scale-110"
-                                            viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-                                            stroke-linecap="round" stroke-linejoin="round">
+                                            viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                                             <path d="M3 6h18" />
                                             <path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h5A1.5 1.5 0 0 1 16 4.5V6" />
                                             <path d="m19 6-.9 13.1a2 2 0 0 1-2 1.9H7.9a2 2 0 0 1-2-1.9L5 6" />
@@ -243,11 +259,10 @@
         </div>
 
     </div>
-
 @endif
 
 <script>
-    window.vehicleUploads = function (vehicleId, existingFiles, uploadUrl) {
+    window.vehicleUploads = function(vehicleId, existingFiles, uploadUrl) {
         return {
             vehicleId,
 
@@ -354,9 +369,9 @@
                         'jpg', 'jpeg', 'png', 'webp'
                     ].includes(extension);
 
-                    const maxSize = isImage
-                        ? 5 * 1024 * 1024
-                        : 10 * 1024 * 1024;
+                    const maxSize = isImage ?
+                        5 * 1024 * 1024 :
+                        10 * 1024 * 1024;
 
                     const maxSizeLabel = isImage ? '5 MB' : '10 MB';
 
@@ -473,12 +488,16 @@
                         (event.loaded / event.total) * 100
                     );
 
-                    updateFile({ progress });
+                    updateFile({
+                        progress
+                    });
                 });
 
                 // All request data has been sent.
                 xhr.upload.addEventListener('load', () => {
-                    updateFile({ progress: 100 });
+                    updateFile({
+                        progress: 100
+                    });
                 });
 
                 // Server response received.
@@ -617,8 +636,7 @@
 
                 try {
                     const response = await fetch(
-                        `${this.uploadUrl}/${file.id}`,
-                        {
+                        `${this.uploadUrl}/${file.id}`, {
                             method: 'DELETE',
                             signal: controller.signal,
                             headers: {
@@ -645,9 +663,9 @@
                     console.error('Attachment deletion error:', error);
 
                     this.showError(
-                        error.name === 'AbortError'
-                            ? `Deleting ${file.name} timed out. Please try again.`
-                            : error.message || `Could not remove ${file.name}.`
+                        error.name === 'AbortError' ?
+                        `Deleting ${file.name} timed out. Please try again.` :
+                        error.message || `Could not remove ${file.name}.`
                     );
 
                 } finally {
